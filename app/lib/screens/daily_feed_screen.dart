@@ -11,6 +11,7 @@ import '../models/photo.dart';
 import '../providers/providers.dart';
 import '../services/drive_urls.dart';
 import '../services/photo_freshness.dart' show photoCacheManager;
+import '../widgets/bar_button.dart';
 import '../widgets/caps_text.dart';
 import '../widgets/photo_grid.dart';
 import 'share_bar.dart' show SelectionBottomBar;
@@ -294,6 +295,36 @@ class _DayBubble extends StatelessWidget {
   }
 }
 
+/// Owner 3-Dec-2026: SELECT ALL for ONE day of the DAILY UPDATE. Always shown on top of the day's designs
+/// (not only after a hold, as in folders — the owner asked for the button itself). Every design of the day
+/// ticked → it reads UNSELECT ALL. Ticks from another screen are replaced, never mixed in.
+class DailySelectAllBar extends ConsumerWidget {
+  final List<String> ids;
+  const DailySelectAllBar({super.key, required this.ids});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ids.isEmpty) return const SizedBox.shrink();
+    final sel = ref.watch(selectionProvider);
+    final allSel = ids.every(sel.contains);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      child: SizedBox(
+        width: double.infinity,
+        child: BarButton(
+          key: const ValueKey('daily-select-all'),
+          icon: allSel ? Icons.remove_done_rounded : Icons.done_all_rounded,
+          label: allSel ? 'UNSELECT ALL' : 'SELECT ALL (${ids.length})',
+          onTap: () {
+            final n = ref.read(selectionProvider.notifier);
+            allSel ? n.clear() : n.selectAll(ids);
+          },
+        ),
+      ),
+    );
+  }
+}
+
 /// One day's designs as a normal grid (select colours / sets, add to cart).
 class DailyDayScreen extends ConsumerWidget {
   final String date;
@@ -319,7 +350,12 @@ class DailyDayScreen extends ConsumerWidget {
             ? const Center(child: CircularProgressIndicator())
             : r.photos.isEmpty
                 ? const Center(child: Text('No designs for this day.'))
-                : PhotoGrid(photos: r.photos),
+                : Column(children: [
+                    // Owner 3-Dec-2026: "select all button in daily update in a single date" —
+                    // one tap ticks every design of this day; then SEND TO CART below.
+                    DailySelectAllBar(ids: [for (final p in r.photos) p.id]),
+                    Expanded(child: PhotoGrid(photos: r.photos)),
+                  ]),
         // Owner 18-Nov: ticking designs here must show ADD TO CART, like a folder.
         bottomNavigationBar: const SelectionBottomBar(),
       ),
