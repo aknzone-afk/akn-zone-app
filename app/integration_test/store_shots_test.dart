@@ -83,6 +83,12 @@ void main() {
     // opens the next design.
     final swipe = find.byKey(const ValueKey('pick-photo-swipe'));
     if (swipe.evaluate().isNotEmpty) {
+      // the first-time "How to select" box sits over the photo — close it first
+      final okStart = find.text('OK, start');
+      if (okStart.evaluate().isNotEmpty) {
+        await t.tap(okStart.first);
+        await t.pump(const Duration(milliseconds: 600));
+      }
       await t.fling(swipe, const Offset(-320, 0), 1500);
       await shot('06b_pick_swiped', settle: 10);
     }
