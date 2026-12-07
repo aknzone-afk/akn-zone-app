@@ -1522,23 +1522,49 @@ class _SignupFormState extends State<_SignupForm> {
               style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: good ? _green : (missing.isNotEmpty && numOk ? Colors.orange.shade800 : _red))),
         ),
       const SizedBox(height: 6),
-      btn(a == null ? 'Add photo of your Aadhaar card — FRONT and BACK *' : 'Change Aadhaar photo',
+      btn(a == null ? 'Add photo of your Aadhaar card — FRONT and BACK (optional)' : 'Change Aadhaar photo',
           a == null ? Icons.add_a_photo_rounded : Icons.cameraswitch_rounded, () => _pickPhoto(true)),
       if (a != null && (b != null || !_aadhaarBothSides)) ...[
         const SizedBox(height: 6),
-        btn(b == null ? 'Add Aadhaar ${missing.isEmpty ? 'other side' : missing} *' : 'Change 2nd Aadhaar photo',
+        btn(b == null ? 'Add Aadhaar ${missing.isEmpty ? 'other side' : missing}' : 'Change 2nd Aadhaar photo',
             b == null ? Icons.add_a_photo_rounded : Icons.cameraswitch_rounded, () => _pickPhoto(true, second: true)),
       ],
+      if (a != null || b != null)
+        TextButton.icon(
+          key: const ValueKey('remove-aadhaar'),
+          onPressed: _reading ? null : () => _removeIdPhotos(aadhaar: true),
+          icon: const Icon(Icons.delete_outline_rounded),
+          label: const Text('Remove Aadhaar photos (Aadhaar is optional)'),
+        ),
     ]);
   }
 
   /// A valid GST number is filled in (it may still be checking).
   bool get _hasGst => gstValid(_gst.text);
 
-  /// Which ID this sign-up uses: GST, else PAN, else Aadhaar.
+  /// Which ID this sign-up uses: GST, else Aadhaar, else PAN, else none.
+  /// Owner 7-Dec-2026: Aadhaar is OPTIONAL ("daalna hai to daalo, nahi to mat daalo") — the
+  /// shop judges by location. Without GST the business proof stays compulsory.
   String get _idUsed {
     if (_hasGst) return 'gst';
-    return 'aadhaar'; // owner 15-Oct: without GST, Aadhaar is compulsory
+    if (_aadhaarPhoto != null || _aadhaarPhoto2 != null) return 'aadhaar';
+    if (_panPhoto != null) return 'pan';
+    return 'none';
+  }
+
+  /// Owner 7-Dec-2026: an optional card photo that cannot be read must never trap the customer.
+  void _removeIdPhotos({required bool aadhaar}) {
+    setState(() {
+      if (aadhaar) {
+        _aadhaarPhoto = null;
+        _aadhaarPhoto2 = null;
+        _aadhaar.text = '';
+      } else {
+        _panPhoto = null;
+        if (!_hasGst) _pan.text = '';
+      }
+      _photoErr = null;
+    });
   }
 
   /// PAN / Aadhaar card photo; the number is read from it on the phone.
@@ -1569,9 +1595,16 @@ class _SignupFormState extends State<_SignupForm> {
         icon: _reading
             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
             : Icon(ph == null ? Icons.add_a_photo_rounded : Icons.cameraswitch_rounded),
-        label: Text(ph == null ? 'Add photo of your $what${aadhaar ? ' *' : ' (optional)'}' : 'Change ${aadhaar ? 'Aadhaar' : 'PAN'} photo',
+        label: Text(ph == null ? 'Add photo of your $what (optional)' : 'Change ${aadhaar ? 'Aadhaar' : 'PAN'} photo',
             textAlign: TextAlign.center),
       ),
+      if (ph != null)
+        TextButton.icon(
+          key: ValueKey(aadhaar ? 'remove-aadhaar-1' : 'remove-pan'),
+          onPressed: _reading ? null : () => _removeIdPhotos(aadhaar: aadhaar),
+          icon: const Icon(Icons.delete_outline_rounded),
+          label: Text('Remove ${aadhaar ? 'Aadhaar' : 'PAN'} photo (optional)'),
+        ),
     ]);
   }
 
@@ -1589,17 +1622,18 @@ class _SignupFormState extends State<_SignupForm> {
         if (!_gstOk) return 'This GST number could not be verified — correct it, or clear it and use PAN / Aadhaar.';
         return null;
       case 'aadhaar':
-        if (_aadhaarPhoto == null) return 'No GST? Please add photos of your Aadhaar card — front and back.';
-        if (!aadhaarValid(_aadhaar.text)) return 'Could not read the Aadhaar number from the photo — please take a clear, straight photo.';
-        if (!_aadhaarBothSides) {
-          return _aadhaarPhoto2 == null
-              ? 'Please add the Aadhaar $_aadhaarMissingSide too — we need both sides.'
-              : 'Could not read the address on the Aadhaar — please take a clearer photo of the BACK side.';
+        // Owner 7-Dec-2026: Aadhaar is optional — only a photo that WAS added must be readable
+        // (one side is enough; the shop sees which side came).
+        if (!aadhaarValid(_aadhaar.text)) {
+          return 'Could not read the Aadhaar number — take a clear, straight photo, or remove it (Aadhaar is optional).';
         }
         if (_panPhoto != null && !panValid(_pan.text)) return 'Could not read the PAN card — take a clear photo, or remove it (PAN is optional).';
         return null;
+      case 'pan':
+        if (!panValid(_pan.text)) return 'Could not read the PAN card — take a clear photo, or remove it (PAN is optional).';
+        return null;
     }
-    return null;
+    return null; // 'none': no card at all is fine (owner 7-Dec-2026)
   }
 
   Widget _cardBox() {
@@ -1723,11 +1757,12 @@ class _SignupFormState extends State<_SignupForm> {
         kycDoc = 'pan';
         taxId = _norm(_pan.text);
         photo = _panPhoto;
-      } else {
+      } else if (used == 'aadhaar') {
         kycDoc = 'aadhaar';
         taxId = _aadhaar.text.replaceAll(RegExp(r'\D'), '');
-        photo = _aadhaarPhoto;
+        photo = _aadhaarPhoto ?? _aadhaarPhoto2;
       }
+      // 'none' (owner 7-Dec-2026): no card — kycDoc / taxId stay empty, the server judges by location
     }
     final cust = <String, dynamic>{
       'contact': _contact.text.trim(),
@@ -1769,9 +1804,9 @@ class _SignupFormState extends State<_SignupForm> {
         ...cust,
         if (photo != null) 'kycImage': base64Encode(photo.jpg),
         if (photo != null) 'kycText': [photo.text, if (kycDoc == 'aadhaar' && _aadhaarPhoto2 != null) _aadhaarPhoto2!.text].join('\n'),
-        if (kycDoc == 'aadhaar' && _aadhaarPhoto2 != null) 'kycImage2': base64Encode(_aadhaarPhoto2!.jpg),
+        if (kycDoc == 'aadhaar' && _aadhaarPhoto != null && _aadhaarPhoto2 != null) 'kycImage2': base64Encode(_aadhaarPhoto2!.jpg),
         // Owner 15-Oct: the optional PAN photo goes to the group too.
-        if (_india && !_hasGst && _panPhoto != null && panValid(_pan.text)) 'panImage': base64Encode(_panPhoto!.jpg),
+        if (_india && !_hasGst && kycDoc != 'pan' && _panPhoto != null && panValid(_pan.text)) 'panImage': base64Encode(_panPhoto!.jpg),
         if (_needCard && _proofKind == 'existing' && _cardPhoto != null) 'cardImage': base64Encode(_cardPhoto!.jpg),
         if (_needCard && _proofKind == 'existing' && _cardPhoto != null) 'cardText': _cardPhoto!.text,
       }));
@@ -1878,10 +1913,11 @@ class _SignupFormState extends State<_SignupForm> {
               const SizedBox(height: 14),
               if (_india) ...[
                 // Owner 14-Oct: three boxes — GST, PAN, Aadhaar. One is enough.
-                const Text('Your ID — fill any one *',
+                // Owner 7-Dec-2026: Aadhaar / PAN are optional now.
+                const Text('Your GST number',
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: _dark)),
                 const SizedBox(height: 4),
-                const Text('GST number fills your details by itself. No GST? Add a PAN or Aadhaar card photo.',
+                const Text('GST number fills your details by itself. No GST? An Aadhaar or PAN card photo is optional.',
                     style: TextStyle(fontSize: 12.5, color: Colors.black54)),
                 const SizedBox(height: 10),
                 TextField(
@@ -1908,7 +1944,7 @@ class _SignupFormState extends State<_SignupForm> {
                 if (!_hasGst) ...[
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text('No GST? Aadhaar card FRONT and BACK photos are compulsory (PAN is optional):',
+                    child: Text('No GST? Aadhaar card photos (front and back) — optional. PAN — optional:',
                         style: TextStyle(fontWeight: FontWeight.w700)),
                   ),
                   _aadhaarPhotos(),
