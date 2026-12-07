@@ -147,6 +147,22 @@ void main() {
         debugPrint('old design: stripe not reached: $e');
       }
       await shot('07e_cart_pre_order_stripe', settle: 6);
+      // owner 7-Dec-2026: the same "Design not in app?" box at the very bottom of the cart, under the last photo
+      try {
+        final cbox = find.byKey(const ValueKey('cart-old-designs-box'));
+        await t.scrollUntilVisible(cbox, 400, scrollable: find.byType(Scrollable).first, maxScrolls: 40);
+        final cfield = t.widget<TextField>(find.byKey(const ValueKey('cart-old-find')));
+        cfield.controller!.text = key;
+        await t.pump(const Duration(milliseconds: 300));
+        t.widget<FilledButton>(find.byKey(const ValueKey('cart-old-find-btn'))).onPressed!();
+        await wait(t, 12); // the photos
+        debugPrint('cart box: design $key, photo tiles ${find.byKey(const ValueKey('cart-old-photo-0')).evaluate().length}');
+        await t.ensureVisible(cbox);
+        await shot('07f_cart_design_not_in_app', settle: 6);
+      } catch (e) {
+        debugPrint('cart box: $e');
+        await shot('07f_cart_box_failed', settle: 2);
+      }
       await container.read(favoritesProvider.notifier).toggle(id0); // the cart as it was
       await wait(t, 2);
     } catch (e) {

@@ -16,6 +16,7 @@ import '../config.dart' show kMinOrderValue;
 import '../services/stats_service.dart';
 import '../widgets/hot_picks.dart';
 import '../widgets/min_order_bar.dart';
+import '../widgets/old_design_finder.dart';
 import '../widgets/photo_grid.dart';
 import 'manual_price_screen.dart';
 
@@ -218,29 +219,34 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
         ]),
         actions: const [SizedBox(width: 12)],
       ),
+      // Owner 7-Dec-2026: "Design not in app?" at the very bottom of the cart, under all the
+      // photos — no need to press ORDER NOW to find it (it is still on the order screen too).
       body: favPhotos.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.shopping_cart_outlined,
-                        size: 56, color: scheme.outline),
-                    const SizedBox(height: 12),
-                    UText(t('Your cart is empty.', 'कार्ट खाली है।'),
-                        style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 4),
-                    UText(
-                      t('Tap the cart icon on any photo to add it here.', 'किसी भी डिज़ाइन पर "सिलेक्ट करें" दबाएँ।'),
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
+          ? SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(12, 32, 12, 24),
+              child: Column(
+                children: [
+                  Icon(Icons.shopping_cart_outlined,
+                      size: 56, color: scheme.outline),
+                  const SizedBox(height: 12),
+                  UText(t('Your cart is empty.', 'कार्ट खाली है।'),
+                      style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  UText(
+                    t('Tap the cart icon on any photo to add it here.', 'किसी भी डिज़ाइन पर "सिलेक्ट करें" दबाएँ।'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 28),
+                  const OldDesignFinder(),
+                ],
               ),
             )
-          : PhotoGrid(photos: favPhotos, removeMode: true),
+          : PhotoGrid(
+              photos: favPhotos,
+              removeMode: true,
+              footer: const OldDesignFinder(),
+            ),
       bottomNavigationBar: favPhotos.isEmpty
           ? null
           : Material(

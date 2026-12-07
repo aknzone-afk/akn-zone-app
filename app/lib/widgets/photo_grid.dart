@@ -21,12 +21,17 @@ class PhotoGrid extends ConsumerWidget {
   /// a tick so the action of tapping is clearly "remove from cart".
   final bool removeMode;
 
+  /// Owner 7-Dec-2026: something shown under the LAST photo, in the same scroll (the cart's
+  /// "Design not in app?" box). Null = the plain grid, exactly as before.
+  final Widget? footer;
+
   const PhotoGrid({
     super.key,
     required this.photos,
     this.controller,
     this.padding = const EdgeInsets.fromLTRB(8, 8, 8, 96),
     this.removeMode = false,
+    this.footer,
   });
 
   @override
@@ -44,6 +49,53 @@ class PhotoGrid extends ConsumerWidget {
     WidgetsBinding.instance
         .addPostFrameCallback((_) => prioritizePriceCheck(allIds));
     final urls = photos.map((p) => p.thumbUrl()).toList(growable: false);
+    const delegate = SliverGridDelegateWithMaxCrossAxisExtent(
+      maxCrossAxisExtent: 200,
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      childAspectRatio: 0.66,
+    );
+    Widget cell(BuildContext context, int i) {
+      final p = photos[i];
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: PhotoCard(
+          photo: p,
+          removeMode: removeMode,
+          selectionMode: selectionMode,
+          selected: selection.contains(p.id),
+          onTap: () => context.push('/pick/${Uri.encodeComponent(p.id)}'),
+          onLongPress: removeMode ? () {} : () => ref.read(selectionProvider.notifier).toggle(p.id),
+          onSelectToggle: () => ref.read(selectionProvider.notifier).toggle(p.id),
+        ),
+      );
+    }
+
+    final foot = footer;
+    if (foot != null) {
+      // the same grid, with the footer under the last photo in ONE scroll
+      final pad = padding.resolve(Directionality.of(context));
+      return PrefetchOnChange(
+        urls: urls,
+        child: CustomScrollView(
+          controller: controller,
+          cacheExtent: 2400,
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, 12),
+              sliver: SliverGrid(
+                gridDelegate: delegate,
+                delegate: SliverChildBuilderDelegate(cell, childCount: photos.length),
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, pad.bottom),
+              sliver: SliverToBoxAdapter(child: foot),
+            ),
+          ],
+        ),
+      );
+    }
     return PrefetchOnChange(
       urls: urls,
       child: GridView.builder(
@@ -52,12 +104,7 @@ class PhotoGrid extends ConsumerWidget {
         // Big cacheExtent keeps the next ~5 rows of widgets alive off-screen
         // so they're already painted by the time the user scrolls there.
         cacheExtent: 2400,
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 200,
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          childAspectRatio: 0.66,
-        ),
+        gridDelegate: delegate,
         itemCount: photos.length,
         itemBuilder: (context, i) {
           final p = photos[i];
