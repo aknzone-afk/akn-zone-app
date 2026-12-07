@@ -79,6 +79,13 @@ void main() {
     // colour / set picker
     appRouter.push('/pick/${Uri.encodeComponent(one.id)}');
     await shot('06_pick', settle: 12);
+    // owner 7-Dec: no PREVIOUS / NEXT buttons — a left swipe on the photo
+    // opens the next design.
+    final swipe = find.byKey(const ValueKey('pick-photo-swipe'));
+    if (swipe.evaluate().isNotEmpty) {
+      await t.fling(swipe, const Offset(-320, 0), 1500);
+      await shot('06b_pick_swiped', settle: 10);
+    }
 
     // cart with a few designs
     final fav = container.read(favoritesProvider.notifier);
@@ -159,6 +166,18 @@ void main() {
         debugPrint('cart box: design $key, photo tiles ${find.byKey(const ValueKey('cart-old-photo-0')).evaluate().length}');
         await t.ensureVisible(cbox);
         await shot('07f_cart_design_not_in_app', settle: 6);
+        // owner 7-Dec-2026 (2nd word): the NOT IN APP box between ORDER NOW and SHARE opens the same look-up
+        t.widget<OutlinedButton>(find.byKey(const ValueKey('cart-not-in-app-btn'))).onPressed!();
+        await wait(t, 3);
+        final sheet = find.byKey(const ValueKey('cart-not-in-app-sheet'));
+        final sfield = t.widget<TextField>(find.descendant(of: sheet, matching: find.byKey(const ValueKey('cart-old-find'))));
+        sfield.controller!.text = key;
+        await t.pump(const Duration(milliseconds: 300));
+        t.widget<FilledButton>(find.descendant(of: sheet, matching: find.byKey(const ValueKey('cart-old-find-btn')))).onPressed!();
+        await wait(t, 10);
+        await shot('07g_cart_not_in_app_sheet', settle: 4);
+        Navigator.of(t.element(sheet)).pop();
+        await wait(t, 2);
       } catch (e) {
         debugPrint('cart box: $e');
         await shot('07f_cart_box_failed', settle: 2);

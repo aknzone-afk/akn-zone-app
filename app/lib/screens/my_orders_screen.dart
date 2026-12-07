@@ -16,6 +16,7 @@ import '../models/order.dart';
 import '../providers/providers.dart';
 import '../services/account_service.dart';
 import '../services/order_service.dart';
+import '../widgets/add_more_parcel.dart';
 import '../widgets/helpline_icon.dart';
 import 'access_control.dart' show refreshAccessGate;
 import '../app.dart' show openChat;
@@ -190,10 +191,31 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen> {
     ));
   }
 
+  /// Owner 7-Dec-2026 (customer delight): ADD MORE TO THIS PARCEL. Checked again at the tap —
+  /// the 24 h window may have closed while this screen stayed open; then the button goes and
+  /// the minimum applies again (the gap is shown in the cart, never a way around it).
+  void _addMore() {
+    final prefs = ref.read(sharedPreferencesProvider);
+    final parcel = OrderService.activeParcel(prefs, mobile: OrderService.savedCustomer(prefs)?.mobile);
+    if (parcel == null) {
+      setState(() {});
+      final min = OrderService.formatRupees(kMinOrderValue);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(t('The add-on time for this parcel is over - a new order needs $min minimum.',
+              'इस पार्सल में जोड़ने का समय खत्म - नए ऑर्डर में कम से कम $min ज़रूरी है।'))));
+      return;
+    }
+    goAddMoreToParcel(context, parcel.until);
+  }
+
   @override
   Widget build(BuildContext context) {
     final orders = OrderService.history(ref.read(sharedPreferencesProvider));
     final scheme = Theme.of(context).colorScheme;
+    // Owner 7-Dec-2026 (customer delight): the main order whose add-on window is open (this
+    // phone's saved orders, no network) gets the green ADD MORE button; closed window = none.
+    final prefs = ref.read(sharedPreferencesProvider);
+    final parcel = OrderService.activeParcel(prefs, mobile: OrderService.savedCustomer(prefs)?.mobile);
     return Scaffold(
       appBar: AppBar(title: UText(t('My orders', 'मेरे ऑर्डर')), actions: [
         // Owner 14-Oct: unobtrusive "Log out / change number".
@@ -299,6 +321,12 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen> {
                             padding: const EdgeInsets.only(top: 4),
                             child: Text('📄 ${_st[o.number]!.lr}',
                                 style: const TextStyle(fontWeight: FontWeight.w700)),
+                          ),
+                        if (parcel != null && o.addOnTo == null && o.number == parcel.number)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: AddMoreToParcelButton(
+                                until: parcel.until, left: parcel.left, onPressed: _addMore),
                           ),
                       ],
                     ),

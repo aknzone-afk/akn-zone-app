@@ -1471,10 +1471,40 @@ class FilterNotifier extends StateNotifier<FilterState> {
   }
 
   void clear() => state = const FilterState();
+
+  /// Owner 7-Dec-2026 (customer delight): the SEARCH screen's "SORT is ON -
+  /// CLEAR" chip resets the SORT sheet but keeps what the customer typed.
+  void clearKeepQuery() => state = FilterState(query: state.query);
 }
 
 final filterProvider = StateNotifierProvider<FilterNotifier, FilterState>(
     (ref) => FilterNotifier());
+
+/// The text match of the search box ([normQuery] already through [_alnumOnly]):
+/// fabric name, file name or design number contains it. Shared by
+/// [filteredPhotosProvider] and [searchResultsProvider] so both match alike.
+bool _matchesSearchText(Photo p, String normQuery) {
+  if (normQuery.isEmpty) return true;
+  if (_alnumOnly(p.fabricName ?? '').contains(normQuery)) return true;
+  if (_alnumOnly(p.filename).contains(normQuery)) return true;
+  if (_alnumOnly(p.designNumber ?? '').contains(normQuery)) return true;
+  return false;
+}
+
+/// Owner 7-Dec-2026 (customer delight): the SEARCH screen's results — every
+/// catalogue photo the typed text matches, exactly as [filteredPhotosProvider]
+/// matches it, but WITHOUT the SORT sheet's price / category / folder / cart
+/// filters, so an old SORT choice never hides a design the customer searched
+/// for. Natural catalogue order. Empty while nothing is typed.
+final searchResultsProvider = Provider<List<Photo>>((ref) {
+  final photos = ref.watch(catalogPhotosProvider);
+  final normQuery =
+      _alnumOnly(ref.watch(filterProvider.select((f) => f.query)).trim());
+  if (normQuery.isEmpty) return const <Photo>[];
+  return photos
+      .where((p) => _matchesSearchText(p, normQuery))
+      .toList(growable: false);
+});
 
 /// Filtered + sorted photos.
 final filteredPhotosProvider = Provider<List<Photo>>((ref) {
@@ -1484,13 +1514,7 @@ final filteredPhotosProvider = Provider<List<Photo>>((ref) {
 
   final rawQuery = filter.query.trim();
   final normQuery = _alnumOnly(rawQuery);
-  bool matchesText(Photo p) {
-    if (normQuery.isEmpty) return true;
-    if (_alnumOnly(p.fabricName ?? '').contains(normQuery)) return true;
-    if (_alnumOnly(p.filename).contains(normQuery)) return true;
-    if (_alnumOnly(p.designNumber ?? '').contains(normQuery)) return true;
-    return false;
-  }
+  bool matchesText(Photo p) => _matchesSearchText(p, normQuery);
 
   bool matchesPrice(Photo p) {
     if (filter.priceRange.min <= 0 && !filter.priceRange.max.isFinite)

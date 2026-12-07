@@ -86,10 +86,19 @@ class BarButton extends StatelessWidget {
             Flexible(
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text(label,
-                    maxLines: 1,
-                    style: TextStyle(
-                        color: fg, fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(label,
+                      maxLines: 1,
+                      style: TextStyle(
+                          color: fg, fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                  // Owner 7-Dec-2026 (customer delight): the small second line (e.g. the cart's
+                  // amount on MY CART) shows in this flat bar too, not only in the stacked one.
+                  if (sub != null)
+                    Text(sub!,
+                        maxLines: 1,
+                        style: TextStyle(
+                            color: fg.withValues(alpha: 0.75), fontSize: 10, fontWeight: FontWeight.w800)),
+                ]),
               ),
             ),
           ]),

@@ -10,7 +10,6 @@ import '../services/order_service.dart';
 import '../services/marks_service.dart';
 import '../services/picks_service.dart';
 import '../services/pieces_service.dart';
-import '../services/whatsapp_share.dart';
 import '../widgets/bar_button.dart';
 import '../config.dart' show kMinOrderValue;
 import '../services/stats_service.dart';
@@ -18,7 +17,7 @@ import '../widgets/hot_picks.dart';
 import '../widgets/min_order_bar.dart';
 import '../widgets/old_design_finder.dart';
 import '../widgets/photo_grid.dart';
-import 'manual_price_screen.dart';
+import '../widgets/share_designs.dart';
 
 class FavoritesScreen extends ConsumerStatefulWidget {
   const FavoritesScreen({super.key});
@@ -38,18 +37,12 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
 
   /// ORDER NOW: blocked below ₹30,000 (owner: "first make it 30,000").
   void _orderNow(List<Photo> favPhotos) {
-    final pc = ref.read(piecesProvider.notifier);
-    final marks = ref.read(marksProvider);
-    final picks = ref.read(picksProvider);
-    final v = OrderService.valueCheck(favPhotos.map((p) {
-      final pk = picks[p.id];
-      final count = pc.piecesFor(p);
-      if (pk != null && !pk.isEmpty) {
-        return (price: p.price, qty: pk.minTotal(count), sure: pk.exact(count));
-      }
-      final n = marks[p.id] ?? count;
-      return (price: p.price, qty: n ?? 1, sure: n != null);
-    }));
+    // Owner 7-Dec-2026 (customer delight): one shared rule (OrderService.cartValue) for every
+    // place that shows the cart's amount.
+    final v = OrderService.cartValue(favPhotos,
+        picks: ref.read(picksProvider),
+        marks: ref.read(marksProvider),
+        piecesFor: ref.read(piecesProvider.notifier).piecesFor);
     final parcel = OrderService.activeParcel(ref.read(sharedPreferencesProvider),
         mobile: OrderService.savedCustomer(ref.read(sharedPreferencesProvider))?.mobile);
     if (!v.below || parcel != null) {
@@ -88,6 +81,26 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
     );
   }
 
+  /// Owner 7-Dec-2026 (screenshot of the cart): a box between ORDER NOW and SHARE — search, with
+  /// "NOT IN APP" written on it. It opens the same "Design not in app?" look-up in a sheet, so the
+  /// customer never has to scroll to the bottom of the cart for it.
+  Future<void> _openNotInApp() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: const SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(12, 0, 12, 16),
+            child: OldDesignFinder(key: ValueKey('cart-not-in-app-sheet'), autofocus: true),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _confirmClear() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -110,84 +123,18 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
     }
   }
 
+  /// Owner 7-Dec-2026 (customer delight): the share flow (price mode → margin / manual →
+  /// WhatsApp) now lives in widgets/share_designs.dart, so a selection anywhere in the app
+  /// shares the same way. The cart works exactly as before (no 30-photo margin limit here).
   Future<void> _sendAll(List<Photo> favPhotos) async {
     if (_sending || favPhotos.isEmpty) return;
-
-    // Step 1 — choose how to price the photos before sharing.
-    final mode = await showModalBottomSheet<_PriceMode>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => const _PriceModeSheet(),
+    await shareDesigns(
+      context,
+      photos: favPhotos,
+      onBusy: (busy) {
+        if (mounted) setState(() => _sending = busy);
+      },
     );
-    if (mode == null || !mounted) return;
-
-    double markupPercent = 0;
-    double gstPercent = 0;
-    Map<String, int>? manualPrices;
-
-    if (mode == _PriceMode.margin) {
-      // Custom margin %, optionally + 5% GST on top.
-      final res = await showDialog<({double percent, double gstPercent})>(
-        context: context,
-        builder: (_) => const _MarkupDialog(),
-      );
-      if (res == null || !mounted) return;
-      markupPercent = res.percent;
-      gstPercent = res.gstPercent;
-    } else if (mode == _PriceMode.manual) {
-      // A screen to type each price by hand.
-      final prices = await Navigator.of(context).push<Map<String, int>>(
-        MaterialPageRoute(
-          builder: (_) => ManualPriceScreen(photos: favPhotos),
-        ),
-      );
-      if (prices == null || !mounted) return;
-      manualPrices = prices;
-    }
-    // mode == order → share at original prices, nothing to change.
-
-    // Owner 12-Oct: no "Pictures / One PDF" choice — straight to the share
-    // sheet with the pictures.
-    const asPdf = false;
-
-    await _doShare(
-      favPhotos,
-      markupPercent: markupPercent,
-      gstPercent: gstPercent,
-      manualPrices: manualPrices,
-      asPdf: asPdf,
-    );
-  }
-
-  Future<void> _doShare(
-    List<Photo> favPhotos, {
-    double markupPercent = 0,
-    double gstPercent = 0,
-    Map<String, int>? manualPrices,
-    bool asPdf = false,
-  }) async {
-    setState(() => _sending = true);
-    try {
-      await WhatsAppShare.shareDirectly(
-        context: context,
-        photos: favPhotos,
-        editService: ref.read(editServiceProvider),
-        dio: ref.read(dioProvider),
-        // No caption — images only, so nothing is forwarded along with them.
-        message: null,
-        markupPercent: markupPercent,
-        gstPercent: gstPercent,
-        manualPrices: manualPrices,
-        asPdf: asPdf,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: UText('Share failed: $e')),
-      );
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
   }
 
   @override
@@ -268,21 +215,12 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
                       WidgetsBinding.instance.addPostFrameCallback((_) => ref
                           .read(marksProvider.notifier)
                           .ensure(favPhotos, edits.keys.toSet()));
-                      final pc = ref.read(piecesProvider.notifier);
-                      final v = OrderService.valueCheck(favPhotos.map((p) {
-                        final pk = picks[p.id];
-                        final count = pc.piecesFor(p);
-                        // Tap-select wins over everything (sets never dropped).
-                        if (pk != null && !pk.isEmpty) {
-                          return (
-                            price: p.price,
-                            qty: pk.minTotal(count),
-                            sure: pk.exact(count)
-                          );
-                        }
-                        final n = marks[p.id] ?? count;
-                        return (price: p.price, qty: n ?? 1, sure: n != null);
-                      }));
+                      // Tap-select wins over everything (sets never dropped) —
+                      // the shared rule, OrderService.cartValue (7-Dec-2026).
+                      final v = OrderService.cartValue(favPhotos,
+                          picks: picks,
+                          marks: marks,
+                          piecesFor: ref.read(piecesProvider.notifier).piecesFor);
                       // ignore: discarded_futures
                       Stats.cartValue(v.known);
                       return Padding(
@@ -320,13 +258,41 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
                                   ? null
                                   : () => _orderNow(favPhotos),
                               icon: const Icon(Icons.shopping_bag_rounded),
-                              label: UText(
-                                t('Order now  ·  ${favPhotos.length}', 'ऑर्डर करें  ·  ${favPhotos.length}'),
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.6),
+                              // shrinks to fit when the NOT IN APP box takes its place beside it
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: UText(
+                                  t('Order now  ·  ${favPhotos.length}', 'ऑर्डर करें  ·  ${favPhotos.length}'),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.6),
+                                ),
                               ),
                             ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        // Owner 7-Dec-2026: search box "NOT IN APP" between ORDER NOW and SHARE
+                        SizedBox(
+                          height: 52,
+                          width: 76,
+                          child: OutlinedButton(
+                            key: const ValueKey('cart-not-in-app-btn'),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              side: const BorderSide(color: Color(0xFFE0C98A), width: 1.4),
+                              backgroundColor: const Color(0xFFFFF8E7),
+                            ),
+                            onPressed: _openNotInApp,
+                            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                              const Icon(Icons.search_rounded, size: 22),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(t('NOT IN APP', 'ऐप में नहीं'),
+                                    maxLines: 1,
+                                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.3)),
+                              ),
+                            ]),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -353,158 +319,6 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
                 ),
               ),
             ),
-    );
-  }
-}
-
-/// What to do with the cart when the user taps Share.
-enum _PriceMode { order, margin, manual }
-
-/// Bottom sheet offering the order + pricing paths after the user taps Share.
-class _PriceModeSheet extends StatelessWidget {
-  const _PriceModeSheet();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 16),
-            UText('Send these designs',
-                style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            ListTile(
-              leading: const Icon(Icons.chat_rounded, color: Color(0xFF25D366)),
-              title: const UText('Send on WhatsApp'),
-              onTap: () => Navigator.pop(context, _PriceMode.order),
-            ),
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: UText(
-                  'SEND TO YOUR CUSTOMERS',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.0,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.percent_rounded),
-              title: const UText('Add a margin %'),
-              subtitle: const UText('Raise every price by the same percentage'),
-              onTap: () => Navigator.pop(context, _PriceMode.margin),
-            ),
-            ListTile(
-              leading: const Icon(Icons.edit_rounded),
-              title: const UText('Set each price manually'),
-              subtitle: const UText('Type a custom price for every design'),
-              onTap: () => Navigator.pop(context, _PriceMode.manual),
-            ),
-            const SizedBox(height: 12),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Asks the user for a margin percentage to add to every price before sending.
-/// Returns:
-///   • null  — user cancelled (don't send)
-///   • 0     — send with original prices
-///   • >0    — add this % to every price and cover the printed price in place
-class _MarkupDialog extends StatefulWidget {
-  const _MarkupDialog();
-
-  @override
-  State<_MarkupDialog> createState() => _MarkupDialogState();
-}
-
-class _MarkupDialogState extends State<_MarkupDialog> {
-  final _ctrl = TextEditingController();
-  double _value = 0;
-  bool _gst = false;
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return AlertDialog(
-      title: const UText('Add your margin'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          UText(
-            'Raise every price by this %. The new price replaces the one '
-            'printed on each photo, so the buyer won’t see the original.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _ctrl,
-            autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
-              labelText: 'Margin %',
-              suffixText: '%',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
-            onChanged: (s) {
-              final v = double.tryParse(s.trim());
-              setState(() => _value = (v == null || v < 0) ? 0 : v);
-            },
-          ),
-          const SizedBox(height: 4),
-          CheckboxListTile(
-            value: _gst,
-            onChanged: (v) => setState(() => _gst = v ?? false),
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            dense: true,
-            title: const UText('Add GST (5%)'),
-            subtitle: UText(
-              'Adds 5% on top of the marked-up price',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context), // null = cancel
-          child: UText(t('Cancel', 'रद्द करें')),
-        ),
-        FilledButton.icon(
-          onPressed: _value > 0
-              ? () => Navigator.pop(
-                  context, (percent: _value, gstPercent: _gst ? 5.0 : 0.0))
-              : null,
-          icon: const Icon(Icons.send_rounded, size: 18),
-          label: UText(_value > 0
-              ? 'Send +${_value % 1 == 0 ? _value.toInt() : _value}%${_gst ? ' +GST' : ''}'
-              : 'Send'),
-        ),
-      ],
     );
   }
 }

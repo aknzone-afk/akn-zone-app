@@ -23,6 +23,7 @@ import '../services/picks_service.dart';
 import '../services/pieces_service.dart';
 import '../config.dart' show kMinOrderValue;
 import '../services/stats_service.dart';
+import '../widgets/add_more_parcel.dart';
 import '../widgets/hot_picks.dart';
 import '../widgets/min_order_bar.dart';
 import '../widgets/pick_preview.dart';
@@ -448,19 +449,23 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   /// + / −, else what their marks on the photo say (ticked / numbered /
   /// crossed sarees), else every saree in the photo, else 1.
   int _qtyFor(Photo p) {
-    if (_qty.containsKey(p.id)) return _qty[p.id]!;
     final count = ref.read(piecesProvider.notifier).piecesFor(p);
     final pk = ref.read(picksProvider)[p.id];
     // Tap-select wins over marks / photo count; sets are never dropped.
+    // Owner 7-Dec-2026 (customer delight): a selected design has CHANGE instead of + / −, so its
+    // pieces always follow its selection — an older typed count (made before it was selected,
+    // here or after a swipe in the select screen) never disagrees with its SETs. Designs without
+    // a selection: unchanged (typed count, else marks, else the photo's count).
     if (pk != null && !pk.isEmpty) return pk.minTotal(count);
+    if (_qty.containsKey(p.id)) return _qty[p.id]!;
     return ref.read(marksProvider)[p.id] ?? count ?? 1;
   }
 
   bool _qtySure(Photo p) {
-    if (_qty.containsKey(p.id)) return true;
     final count = ref.read(piecesProvider.notifier).piecesFor(p);
     final pk = ref.read(picksProvider)[p.id];
     if (pk != null && !pk.isEmpty) return pk.exact(count);
+    if (_qty.containsKey(p.id)) return true;
     return ref.read(marksProvider).containsKey(p.id) || count != null;
   }
 
@@ -994,14 +999,26 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
       context.go('/advance/${Uri.encodeComponent(order.number)}');
       return;
     }
-    await _showDone(order);
+    // Owner 7-Dec-2026 (customer delight): a MAIN order that reached the shop opens the add-on
+    // window (no minimum, 24 h, at most kMaxAddOns adds) — the done dialog says so with one
+    // green button. Never for an add-on, an unsent order, or when the window is not this order's.
+    final parcel = order.addOnTo == null && order.status == OrderStatus.sent
+        ? OrderService.activeParcel(ref.read(sharedPreferencesProvider), mobile: order.customer.mobile)
+        : null;
+    final moreUntil = parcel != null && parcel.number == order.number ? parcel.until : null;
+    final doneChoice = await _showDone(order, moreUntil: moreUntil, moreLeft: parcel?.left);
     if (!mounted) return;
+    if (doneChoice == 'more' && moreUntil != null) {
+      goAddMoreToParcel(context, moreUntil);
+      return;
+    }
     context.go('/');
   }
 
-  Future<bool?> _showDone(Order o) {
+  /// 'ok' = OK; 'more' = ADD MORE TO THIS PARCEL (only offered when [moreUntil] is set).
+  Future<String?> _showDone(Order o, {DateTime? moreUntil, int? moreLeft}) {
     final sent = o.status == OrderStatus.sent;
-    return showDialog<bool>(
+    return showDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
@@ -1025,6 +1042,13 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                       'See "My Orders".',
               textAlign: TextAlign.center,
             ),
+            if (moreUntil != null) ...[
+              const SizedBox(height: 14),
+              AddMoreToParcelButton(
+                  until: moreUntil,
+                  left: moreLeft,
+                  onPressed: () => Navigator.pop(ctx, 'more')),
+            ],
           ],
         ),
         actions: [
@@ -1032,7 +1056,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
             width: double.infinity,
             height: 48,
             child: FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
+                onPressed: () => Navigator.pop(ctx, 'ok'),
                 child: const Text('OK')),
           ),
         ],
@@ -1420,12 +1444,18 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
             !_qty.containsKey(p.id) && marks.containsKey(p.id),
         pick: picks[p.id],
         sareeCount: ref.read(piecesProvider.notifier).piecesFor(p),
-        pickLabel: _qty.containsKey(p.id)
-            ? null
-            : picks[p.id]?.label(
-                ref.read(piecesProvider.notifier).piecesFor(p)),
-        onOpenPick: () =>
-            context.push('/pick/${Uri.encodeComponent(p.id)}'),
+        // Owner 7-Dec-2026 (customer delight): the selection always shows (it wins over a typed count).
+        pickLabel: picks[p.id]?.label(
+            ref.read(piecesProvider.notifier).piecesFor(p)),
+        onOpenPick: () {
+          // Owner 7-Dec-2026 (customer delight): a selected design opens to be CHANGED — drop any
+          // old typed count for it, so the row follows the selection on return.
+          final pk = picks[p.id];
+          if (pk != null && !pk.isEmpty && _qty.containsKey(p.id)) {
+            setState(() => _qty.remove(p.id));
+          }
+          context.push('/pick/${Uri.encodeComponent(p.id)}');
+        },
         onQty: (v) => setState(() {
           // Owner 12-Oct: below ₹310 = SET TO SET only — + / − move
           // by a whole set.
@@ -2027,7 +2057,26 @@ class _ItemRow extends StatelessWidget {
               ],
             ),
           ),
-          _Stepper(value: qty, onChanged: onQty),
+          // Owner 7-Dec-2026 (customer delight): a SELECTED design (colours / SETS) shows CHANGE,
+          // which opens its selection — a + / − here would disagree with its SETs. Designs without
+          // a selection keep + / −.
+          if (pick != null && !pick!.isEmpty)
+            OutlinedButton.icon(
+              key: ValueKey('order-change-${photo.id}'),
+              onPressed: onOpenPick,
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                foregroundColor: const Color(0xFF2E7D32),
+                side: const BorderSide(color: Color(0xFF2E7D32), width: 1.3),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+              icon: const Icon(Icons.edit_rounded, size: 16),
+              label: Text(t('CHANGE', 'बदलें'),
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, letterSpacing: 0.4)),
+            )
+          else
+            _Stepper(value: qty, onChanged: onQty),
           IconButton(
             tooltip: t('Remove from this order', 'इस ऑर्डर से हटाएँ'),
             visualDensity: VisualDensity.compact,

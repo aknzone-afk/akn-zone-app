@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config.dart';
+import '../l10n.dart';
+import '../models/photo.dart';
 import '../providers/providers.dart';
 import '../services/picks_service.dart';
+import '../widgets/share_designs.dart';
 
 /// Bottom action bar shown whenever the user has selected ≥1 photo.
 /// Tap the action button to add every selected photo to the cart in one shot.
@@ -48,6 +51,39 @@ class SelectionBottomBar extends ConsumerWidget {
     }
   }
 
+  /// Owner 7-Dec-2026 (customer delight): SHARE TO MY CUSTOMERS straight from a
+  /// selection (DAILY UPDATE, folders, search) — the same flow as the cart's
+  /// Share (widgets/share_designs.dart), margin remembered. A second tap while
+  /// one share is running is ignored; [_sharing] shows the spinner.
+  static bool _shareRunning = false;
+  static final ValueNotifier<bool> _sharing = ValueNotifier<bool>(false);
+
+  Future<void> _share(BuildContext context, WidgetRef ref) async {
+    if (_shareRunning) return;
+    final ids = ref.read(selectionProvider).toList();
+    if (ids.isEmpty) return;
+    final byId = <String, Photo>{
+      for (final ph in ref.read(photosProvider)) ph.id: ph,
+    };
+    final photos = <Photo>[
+      for (final id in ids)
+        if (byId[id] != null) byId[id]!,
+    ];
+    if (photos.isEmpty) return;
+    _shareRunning = true;
+    try {
+      await shareDesigns(
+        context,
+        photos: photos,
+        marginMaxPhotos: kShareMarginMaxPhotos,
+        onBusy: (busy) => _sharing.value = busy,
+      );
+    } finally {
+      _shareRunning = false;
+      _sharing.value = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selection = ref.watch(selectionProvider);
@@ -71,8 +107,38 @@ class SelectionBottomBar extends ConsumerWidget {
               ),
               const SizedBox(width: 4),
               Expanded(
-                child: UText('$count selected',
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                // Owner 7-Dec-2026 (customer delight): with the share button beside it a
+                // 360 dp phone leaves ~50 dp here — shrink "N SELECTED" onto one line
+                // instead of breaking the word over three lines.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: UText('$count selected',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 6),
+              // Owner 7-Dec-2026 (customer delight): green WhatsApp share of the
+              // selected designs, before SEND TO CART.
+              ValueListenableBuilder<bool>(
+                valueListenable: _sharing,
+                builder: (_, busy, __) => IconButton.filled(
+                  key: const ValueKey('share-selection'),
+                  tooltip: t('Share', 'शेयर'),
+                  style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xFF25D366),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: () => _share(context, ref),
+                  icon: busy
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.share_rounded),
+                ),
               ),
               const SizedBox(width: 6),
               FilledButton.icon(

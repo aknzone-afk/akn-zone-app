@@ -14,6 +14,7 @@ import '../services/photo_freshness.dart' show photoCacheManager;
 import '../widgets/bar_button.dart';
 import '../widgets/caps_text.dart';
 import '../widgets/photo_grid.dart';
+import '../widgets/push_alerts_banner.dart';
 import 'share_bar.dart' show SelectionBottomBar;
 import '../services/region_fallback.dart';
 
@@ -203,7 +204,12 @@ class _DailyFeedScreenState extends ConsumerState<DailyFeedScreen> {
       onPopInvokedWithResult: (didPop, _) { if (!didPop) context.go('/'); },
       child: Scaffold(
       appBar: AppBar(leading: _backToHome(context), title: const UText('DAILY UPDATE')),
-      body: feed.when(
+      // Owner 7-Dec-2026 (customer delight): a customer who refused
+      // notifications gets a green "turn on the 9 PM alerts" bar on top (only
+      // here, never at app start or over the catalogue; hides itself otherwise).
+      body: Column(children: [
+        const PushAlertsBanner(),
+        Expanded(child: feed.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, __) => Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -223,7 +229,8 @@ class _DailyFeedScreenState extends ConsumerState<DailyFeedScreen> {
             itemBuilder: (_, i) => _DayBubble(day: shown[i].$1, photos: shown[i].$2.photos),
           );
         },
-      ),
+      )),
+      ]),
     ),
     );
   }

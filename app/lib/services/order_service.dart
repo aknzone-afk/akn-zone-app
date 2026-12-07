@@ -204,6 +204,26 @@ class OrderService {
     return (known: known, unpriced: unpriced, below: below, progress: progress);
   }
 
+  /// Owner 7-Dec-2026 (customer delight): the cart's running value — ONE rule for the cart
+  /// screen, the select screen's "Added — cart ₹X" note and the MY CART button. Per design the
+  /// tap-selection wins (sets never dropped), then the customer's marks on the photo, then the
+  /// photo's saree count. Pure: the caller hands in what the phone already has (no cloud call).
+  static ({int known, int unpriced, bool below, double progress}) cartValue(
+    Iterable<Photo> photos, {
+    required Map<String, PickState> picks,
+    required Map<String, int> marks,
+    required int? Function(Photo) piecesFor,
+  }) =>
+      valueCheck(photos.map((p) {
+        final pk = picks[p.id];
+        final count = piecesFor(p);
+        if (pk != null && !pk.isEmpty) {
+          return (price: p.price, qty: pk.minTotal(count), sure: pk.exact(count));
+        }
+        final n = marks[p.id] ?? count;
+        return (price: p.price, qty: n ?? 1, sure: n != null);
+      }));
+
   // ───────────────────────── validation ─────────────────────────
 
   /// Indian mobile → the bare 10 digits (a +91 / 91 / 0 in front is dropped),

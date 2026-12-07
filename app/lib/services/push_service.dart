@@ -41,7 +41,8 @@ class PushService {
         );
 
   /// Call once at start. [onOpen] runs when a push is tapped, with its
-  /// "route" ("daily" = the 9 PM new-designs push, else the chat).
+  /// "route" ("daily" / "/daily" = new designs, "/favorites" = cart reminder,
+  /// "/orders" = My Orders, "/" = stay home, "/chat" or none = the chat).
   static Future<void> init(void Function(String? route) onOpen) async {
     if (_ready) return;
     try {
@@ -49,7 +50,11 @@ class PushService {
       final fm = FirebaseMessaging.instance;
       await fm.setForegroundNotificationPresentationOptions(alert: true, badge: true, sound: true);
       FirebaseMessaging.onMessage.listen((m) {
-        if (m.data['route'] != 'daily') tick.value++;
+        // Owner 7-Dec-2026 (customer delight): only a chat push (no route or
+        // "/chat") makes the chat bubble re-check — a cart reminder, orders,
+        // invite or new-designs push has no new chat message to fetch.
+        final r = m.data['route'];
+        if (r == null || r == '/chat') tick.value++;
       });
       FirebaseMessaging.onMessageOpenedApp.listen((m) => onOpen(m.data['route'] as String?));
       final first = await fm.getInitialMessage();
@@ -133,6 +138,28 @@ class PushService {
       }
     } catch (e) {
       debugPrint('push register: $e');
+    }
+  }
+
+  /// Owner 7-Dec-2026 (customer delight): true when this phone refused the
+  /// shop's notifications, so DAILY UPDATE can offer to turn the 9 PM
+  /// new-design alert on. iPhone: the customer said no. Android: still off
+  /// after BOTH of the app's own asks (Android 13 reads "off" before the first
+  /// ask, so it never counts before then). A local status read only — no
+  /// network, no Firestore, never asks the OS prompt itself.
+  static Future<bool> alertsRefused(SharedPreferences prefs) async {
+    if (!_ready) return false;
+    try {
+      final st = (await FirebaseMessaging.instance.getNotificationSettings()).authorizationStatus;
+      if (Platform.isIOS) return st == AuthorizationStatus.denied;
+      if (!Platform.isAndroid) return false;
+      final off = st != AuthorizationStatus.authorized &&
+          st != AuthorizationStatus.provisional &&
+          st != AuthorizationStatus.notDetermined;
+      return off && (prefs.getInt(_kAsked) ?? 0) >= 2;
+    } catch (e) {
+      debugPrint('push status: $e');
+      return false;
     }
   }
 }

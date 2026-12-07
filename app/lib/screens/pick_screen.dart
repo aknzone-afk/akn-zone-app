@@ -9,8 +9,10 @@ import 'package:go_router/go_router.dart';
 import '../l10n.dart';
 
 import '../models/photo.dart';
+import '../providers/cart_value.dart' show cartValueProvider;
 import '../providers/providers.dart';
-import '../config.dart' show kModelFlashMs;
+import '../config.dart' show kModelFlashMs, kMinOrderValue;
+import '../services/order_service.dart' show OrderService;
 import '../widgets/bar_button.dart';
 import '../widgets/model_pic.dart';
 import '../widgets/pick_preview.dart';
@@ -59,6 +61,11 @@ class _PickScreenState extends ConsumerState<PickScreen> {
   /// about a second, then the normal photo. No modelling photo = straight to
   /// the photo; a slow download never holds the customer (gives up quietly).
   /// Length from app-config "model_flash_ms" (0 = off).
+  /// Owner 7-Dec: the modelling photo stays 1 second — no black loading wait
+  /// before it. The photo is fetched first with the design already on screen;
+  /// when it is not there within 0.7 s it is skipped this time (the download
+  /// carries on, so the next open shows it at once). The designs a swipe goes
+  /// to are fetched ahead.
   Future<void> _flashModel() async {
     if (kModelFlashMs <= 0 || !mounted) return;
     final design = _photo?.designNumber;
@@ -69,11 +76,20 @@ class _PickScreenState extends ConsumerState<PickScreen> {
     } catch (_) {
       return;
     }
+    if (!mounted) return;
+    for (final dir in const [1, -1]) {
+      final n = _navPhoto(dir);
+      final np = n == null ? const <String>[] : modelPicsOf(all, n.designNumber);
+      if (np.isNotEmpty) warmModelPic(np.first);
+    }
     final pics = modelPicsOf(all, design);
-    if (pics.isEmpty || !mounted) return;
+    if (pics.isEmpty) return;
+    final ready = await fetchModelPic(pics.first, attempts: 2)
+        .timeout(const Duration(milliseconds: 700), onTimeout: () => null);
+    if (ready == null || !mounted) return;
     await showModelPic(context, pics,
         autoClose: Duration(milliseconds: kModelFlashMs),
-        giveUpAfter: const Duration(milliseconds: 2500),
+        giveUpAfter: const Duration(milliseconds: 1500),
         barrier: Colors.black);
   }
 
@@ -605,7 +621,68 @@ class _PickScreenState extends ConsumerState<PickScreen> {
     if (!ref.read(favoritesProvider).contains(widget.photoId)) {
       await ref.read(favoritesProvider.notifier).toggle(widget.photoId);
     }
-    if (mounted && pop) context.pop();
+    if (mounted && pop) {
+      // Owner 7-Dec-2026 (customer delight): a running cart total right after DONE, so the
+      // customer sees how far the ₹30,000 is while choosing. Not when this screen was opened from
+      // the cart / order screen (they show the total already), not on ◀ / ▶ (pop is false there).
+      final note = _fromCartOrOrder ? null : _addedNote();
+      final messenger = ScaffoldMessenger.of(context);
+      final router = GoRouter.of(context);
+      context.pop();
+      if (note != null) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            key: const ValueKey('pick-added-note'),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 3),
+            persist: false, // an action would otherwise keep it up until tapped
+            content: Text(note),
+            action: SnackBarAction(
+              key: const ValueKey('pick-added-go-cart'),
+              label: t('GO TO CART', 'कार्ट देखें'),
+              onPressed: () => router.push('/favorites'),
+            ),
+          ));
+      }
+    }
+  }
+
+  /// Owner 7-Dec-2026 (customer delight): true when the screen under this one is the cart
+  /// (/favorites) or the order screen (/order) — whatever opened it there (a photo, POPULAR, the
+  /// "Design not in app?" box). ◀ / ▶ replace only this screen, so the one under it stays.
+  bool get _fromCartOrOrder {
+    try {
+      final m = GoRouter.of(context).routerDelegate.currentConfiguration.matches;
+      if (m.length < 2) return false;
+      final below = m[m.length - 2].matchedLocation;
+      return below == '/favorites' || below == '/order';
+    } catch (_) {
+      return true; // unsure = no note
+    }
+  }
+
+  /// The note after DONE: a not-in-app design (PRE ORDER, no printed price), the open add-on
+  /// order (no minimum), or the cart's amount (printed prices × pieces) against ₹30,000 — the
+  /// gap is shown, never a way around it.
+  String _addedNote() {
+    if (DriveUrls.isOld(widget.photoId)) {
+      return t('PRE ORDER added — the shop tells its price', 'प्री ऑर्डर जुड़ गया — कीमत दुकान बताएगी');
+    }
+    final prefs = ref.read(sharedPreferencesProvider);
+    final parcel = OrderService.activeParcel(prefs, mobile: OrderService.savedCustomer(prefs)?.mobile);
+    if (parcel != null) {
+      final no = 'ORDER NO. ${parcel.serial ?? '-'}';
+      return t('Added to $no — no minimum', '$no में जुड़ गया — कोई न्यूनतम नहीं');
+    }
+    final known = ref.read(cartValueProvider).known;
+    final x = OrderService.formatRupees(known);
+    final min = OrderService.formatRupees(kMinOrderValue);
+    if (known < kMinOrderValue) {
+      final y = OrderService.formatRupees(kMinOrderValue - known);
+      return t('Added — cart $x of $min — add $y more', 'जुड़ गया — कार्ट $x / $min — $y और जोड़ें');
+    }
+    return t('Cart $x + 5% GST — ready: MY CART › ORDER NOW', 'कार्ट $x + 5% GST — तैयार: MY CART › ऑर्डर करें');
   }
 
   /// Owner 9-Nov: ◀ / ▶ (or a swipe) = the previous / next design of the
@@ -648,42 +725,46 @@ class _PickScreenState extends ConsumerState<PickScreen> {
     }
   }
 
-  Widget _navBar() {
-    Widget btn(int dir) {
-      final p = _navPhoto(dir);
-      // Owner 9-Nov: plain PREVIOUS / NEXT words, no design numbers.
-      final label = dir < 0 ? 'PREVIOUS' : 'NEXT';
-      return Expanded(
-        child: SizedBox(
-          height: 56,
-          child: OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
-              disabledForegroundColor: Colors.white24,
-              side: BorderSide(color: p == null ? Colors.white12 : Colors.white54, width: 1.5),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-            onPressed: p == null ? null : () => _go(dir),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              if (dir < 0) const Icon(Icons.chevron_left_rounded, size: 32),
-              Flexible(
-                child: Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
-              ),
-              if (dir > 0) const Icon(Icons.chevron_right_rounded, size: 32),
-            ]),
-          ),
-        ),
-      );
-    }
+  // Owner 7-Dec-2026: no PREVIOUS / NEXT buttons any more — swipe the PHOTO (or the empty space under
+  // it) left / right for the next / previous design. Raw pointer events, so the photo's own taps
+  // (marking sarees), long-press and two-finger zoom are untouched: only ONE finger, mostly sideways,
+  // at least 70 px, within 0.7 s, and never while the photo is zoomed in (then a drag moves the photo).
+  final _zoom = TransformationController();
+  final Map<int, Offset> _swipeStart = {};
+  bool _swipeMulti = false;
+  DateTime _swipeAt = DateTime(0);
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-      child: Row(children: [btn(-1), const SizedBox(width: 12), btn(1)]),
-    );
+  void _swipeDown(PointerDownEvent e) {
+    if (_swipeStart.isEmpty) {
+      _swipeMulti = false;
+      _swipeAt = DateTime.now();
+    }
+    _swipeStart[e.pointer] = e.position;
+    if (_swipeStart.length > 1) _swipeMulti = true;
+  }
+
+  void _swipeUp(PointerUpEvent e) {
+    final s = _swipeStart.remove(e.pointer);
+    if (s == null || _swipeMulti || _swipeStart.isNotEmpty) {
+      if (_swipeStart.isEmpty) _swipeMulti = false;
+      return;
+    }
+    if (_zoom.value.getMaxScaleOnAxis() > 1.05) return;
+    if (DateTime.now().difference(_swipeAt).inMilliseconds > 700) return;
+    final d = e.position - s;
+    if (d.dx.abs() < 70 || d.dx.abs() < d.dy.abs() * 2) return;
+    _go(d.dx < 0 ? 1 : -1);
+  }
+
+  void _swipeCancel(PointerCancelEvent e) {
+    _swipeStart.remove(e.pointer);
+    if (_swipeStart.isEmpty) _swipeMulti = false;
+  }
+
+  @override
+  void dispose() {
+    _zoom.dispose();
+    super.dispose();
   }
 
   @override
@@ -778,12 +859,12 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                 }
                 var iw = outer.maxWidth;
                 var ih = iw / a;
-                // Owner 9-Nov: a tall photo pushed the PREVIOUS / NEXT bar off
-                // the screen — keep room for every row under the photo: SET
-                // bar 64, UNDO row 72, modelling-pic row 62 (when shown),
-                // PREVIOUS / NEXT bar 72.
+                // Owner 9-Nov: keep room for every row under the photo: SET
+                // bar 64, UNDO row 72, modelling-pic row 62 (when shown).
+                // 7-Dec-2026: the PREVIOUS / NEXT bar is gone (swipe instead),
+                // so the photo may use its 72 — 16 kept as a small swipe strip.
                 final hasModel = modelPicsOf(ref.watch(modelPicsProvider).valueOrNull, photo.designNumber).isNotEmpty;
-                final room = outer.maxHeight - 64 - 72 - (hasModel ? 62 : 0) - 72;
+                final room = outer.maxHeight - 64 - 72 - (hasModel ? 62 : 0) - 16;
                 if (ih > room) {
                   ih = math.max(80.0, room);
                   iw = ih * a;
@@ -835,12 +916,18 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                 ],
               ),
             ),
-                  SizedBox(
+                  Listener(
+                    key: const ValueKey('pick-photo-swipe'),
+                    onPointerDown: _swipeDown,
+                    onPointerUp: _swipeUp,
+                    onPointerCancel: _swipeCancel,
+                    child: SizedBox(
                     width: iw,
                     height: ih,
                     // Owner 20-Oct: two-finger pinch = zoom in / out (taps and
                     // long-press still mark sarees at the right spot).
                     child: InteractiveViewer(
+                        transformationController: _zoom,
                         minScale: 1,
                         maxScale: 5,
                         clipBehavior: Clip.hardEdge,
@@ -913,6 +1000,7 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                             ),
                           );
                         })),
+                    ),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
@@ -973,17 +1061,20 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                       ),
                     );
                   }),
-                  // Owner 9-Nov: the empty black space = ◀ / ▶ buttons, and a
-                  // swipe left / right there opens the next / previous design.
+                  // Owner 9-Nov: a swipe left / right in the empty black space
+                  // opens the next / previous design. Owner 7-Dec-2026: no
+                  // PREVIOUS / NEXT buttons there any more — the space is
+                  // left empty (the photo itself swipes too).
                   Expanded(
                     child: GestureDetector(
+                      key: const ValueKey('pick-swipe-space'),
                       behavior: HitTestBehavior.opaque,
                       onHorizontalDragEnd: (d) {
                         final v = d.primaryVelocity ?? 0;
                         if (v.abs() < 250) return;
                         _go(v < 0 ? 1 : -1);
                       },
-                      child: Align(alignment: Alignment.topCenter, child: _navBar()),
+                      child: const SizedBox.expand(),
                     ),
                   ),
                 ]);

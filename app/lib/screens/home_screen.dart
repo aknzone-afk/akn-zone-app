@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
 import '../models/folder.dart';
+import '../providers/cart_value.dart' show cartAmountSub;
 import '../providers/providers.dart';
 import 'tutorial_screen.dart';
 import 'daily_feed_screen.dart';
@@ -110,6 +111,8 @@ class HomeScreen extends ConsumerWidget {
                   icon: Icons.shopping_cart_outlined,
                   label: 'MY CART',
                   count: ref.watch(favoritesProvider).length,
+                  // Owner 7-Dec-2026 (customer delight): the cart's running amount under the word.
+                  sub: cartAmountSub(ref),
                   onTap: () => context.push('/favorites'))),
         ]),
         actions: const [SizedBox(width: 12)],

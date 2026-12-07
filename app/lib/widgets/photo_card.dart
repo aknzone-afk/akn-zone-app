@@ -40,6 +40,51 @@ class PhotoCard extends ConsumerWidget {
     this.removeMode = false,
   });
 
+  /// Owner 7-Dec-2026 (customer delight): ✕ in MY CART takes the design out as before, then a
+  /// 4 s "D.No X removed · UNDO" puts it back WITH its selection (colours / SETS) — a slip of the
+  /// finger no longer loses the work. UNDO uses toggle(), not add(), so it is not counted as a
+  /// fresh cart-add for the hot list.
+  Future<void> _removeWithUndo(BuildContext context, WidgetRef ref, int? count) async {
+    final id = photo.id;
+    // Everything is read up front: this card leaves the grid once the design is out of the
+    // cart, and its ref / context must not be used after that.
+    final favs = ref.read(favoritesProvider.notifier);
+    final picks = ref.read(picksProvider.notifier);
+    if (!favs.isFavorite(id)) return; // a 2nd quick tap — already on its way out
+    final saved = ref.read(picksProvider)[id];
+    final messenger = ScaffoldMessenger.of(context);
+    final shown = photo;
+    await picks.remove(id);
+    if (!favs.isFavorite(id)) return;
+    await favs.toggle(id);
+    final dno = shown.designNumber;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        key: const ValueKey('cart-removed-note'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+        persist: false, // an action would otherwise keep it up until tapped
+        content: Text(dno == null || dno.isEmpty
+            ? t('Design removed', 'डिज़ाइन हटाया')
+            : t('D.No $dno removed', 'डिज़ाइन $dno हटाया')),
+        action: SnackBarAction(
+          key: const ValueKey('cart-removed-undo'),
+          label: t('UNDO', 'वापस'),
+          onPressed: () async {
+            if (favs.isFavorite(id)) return; // already back in the cart
+            if (saved != null && !saved.isEmpty) {
+              // Draw the tile with its numbers first, as the select screen does after DONE.
+              // ignore: unawaited_futures
+              warmPickPreview(shown, saved, sareeCount: count);
+              await picks.set(id, saved);
+            }
+            await favs.toggle(id);
+          },
+        ),
+      ));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isFav = ref.watch(favoritesProvider).contains(photo.id);
@@ -236,10 +281,7 @@ class PhotoCard extends ConsumerWidget {
                 shape: const CircleBorder(),
                 child: InkWell(
                   customBorder: const CircleBorder(),
-                  onTap: () async {
-                    await ref.read(picksProvider.notifier).remove(photo.id);
-                    await ref.read(favoritesProvider.notifier).toggle(photo.id);
-                  },
+                  onTap: () => _removeWithUndo(context, ref, count),
                   child: const Padding(
                     padding: EdgeInsets.all(7),
                     child: Icon(Icons.close_rounded, size: 20, color: Colors.white),
@@ -304,12 +346,7 @@ class PhotoCard extends ConsumerWidget {
                       shape: const CircleBorder(),
                       child: InkWell(
                         customBorder: const CircleBorder(),
-                        onTap: () async {
-                          await ref.read(picksProvider.notifier).remove(photo.id);
-                          await ref
-                              .read(favoritesProvider.notifier)
-                              .toggle(photo.id);
-                        },
+                        onTap: () => _removeWithUndo(context, ref, count),
                         child: const Padding(
                           padding: EdgeInsets.all(7),
                           child: Icon(Icons.close_rounded,

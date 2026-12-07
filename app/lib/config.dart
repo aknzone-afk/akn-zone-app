@@ -80,7 +80,9 @@ const List<({String key, String label, List<String> folders})>
     kFabricCategories = [
   (key: 'printed', label: 'Printed', folders: ['PRINTED SAREES']),
   (key: 'banarasi', label: 'Banarasi', folders: ['BANARASI (WEAVING)']),
-  (key: 'bandhani', label: 'Bandhani & Lehariya', folders: ['BANDHANI']),
+  // Owner 7-Dec-2026 (customer delight): the Drive's "BANDHEJ & LEHARIYA" folder belongs to this
+  // chip too (it fell into "Dyed Work", so the Bandhani chip hid those designs).
+  (key: 'bandhani', label: 'Bandhani & Lehariya', folders: ['BANDHANI', 'BANDHEJ & LEHARIYA']),
   (key: 'dyed', label: 'Dyed Work', folders: <String>[]), // catch-all
 ];
 

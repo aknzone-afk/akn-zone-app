@@ -11,6 +11,7 @@ import '../config.dart';
 import '../models/filter_state.dart' as fs;
 import '../models/folder.dart';
 import '../models/photo.dart';
+import '../providers/cart_value.dart' show cartAmountSub;
 import '../providers/providers.dart';
 import '../services/drive_urls.dart';
 import '../services/photo_freshness.dart';
@@ -311,6 +312,8 @@ class _FolderScaffold extends ConsumerWidget {
                     icon: Icons.shopping_cart_outlined,
                     label: 'MY CART',
                     count: cart,
+                    // Owner 7-Dec-2026 (customer delight): the cart's running amount under the word.
+                    sub: cartAmountSub(ref),
                     onTap: () => context.push('/favorites'))),
           ]);
         }),

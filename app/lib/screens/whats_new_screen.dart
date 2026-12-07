@@ -1,10 +1,39 @@
 import 'package:catalog_app/widgets/caps_text.dart';
 import 'package:flutter/material.dart';
 
+import '../l10n.dart';
+
 /// "What's new" — the list of improvements in this version, linked from the
 /// bottom of the cart and the order screen.
 class WhatsNewScreen extends StatelessWidget {
   const WhatsNewScreen({super.key});
+
+  /// Owner 7-Dec-2026 (customer delight): what is new for customers in this version, on top.
+  /// Through t() (English / Hindi), so it is a getter, not part of the const list below.
+  static const _newVersion = '3.1.59';
+  static List<(String, String, String)> get _newInVersion => [
+        ('🪪', t('Easier sign-up', 'आसान साइन-अप'),
+            t('Aadhaar is optional. No GST? Only a photo or video of your business is needed.',
+                'आधार ज़रूरी नहीं। GST नहीं है? सिर्फ़ आपके बिज़नेस की फ़ोटो या वीडियो चाहिए।')),
+        ('🔎', t('Design not in the app?', 'डिज़ाइन ऐप में नहीं है?'),
+            t('It is at the bottom of MY CART — no need to press ORDER NOW. SEARCH also shows its photo to PRE ORDER, and an old SORT never hides what you search.',
+                'MY CART में सबसे नीचे है — ऑर्डर करें दबाने की ज़रूरत नहीं। SEARCH में भी उसकी फ़ोटो आती है, प्री ऑर्डर करें; पुराना SORT आपकी खोज नहीं छुपाता।')),
+        ('🧮', t('Cart total while choosing', 'चुनते समय कार्ट का टोटल'),
+            t('After DONE you see "cart ₹X of ₹30,000" and how much more to add. The amount also shows on MY CART.',
+                'DONE के बाद दिखता है "कार्ट ₹X / ₹30,000" और कितना और जोड़ना है। रकम MY CART बटन पर भी दिखती है।')),
+        ('➕', t('ADD MORE TO THIS PARCEL', 'इसी पार्सल में और जोड़ें'),
+            t('Right after ordering and in My Orders: add to the same parcel with no minimum, till the time shown.',
+                'ऑर्डर के तुरंत बाद और My Orders में: दिखाए गए समय तक बिना मिनिमम उसी पार्सल में जोड़ें।')),
+        ('↩️', t('UNDO, CHANGE and SHARE', 'वापस, बदलें और शेयर'),
+            t('Removed a design from MY CART by mistake? Tap UNDO. On the order screen a selected design shows CHANGE. Share any selected designs to your customers — your margin % is remembered.',
+                'MY CART से गलती से डिज़ाइन हटा? वापस दबाएँ। ऑर्डर स्क्रीन पर चुने डिज़ाइन पर बदलें दिखता है। चुने हुए डिज़ाइन अपने ग्राहकों को शेयर करें — आपका मार्जिन % याद रहता है।')),
+        ('👉', t('Swipe between designs', 'डिज़ाइन बदलने के लिए स्वाइप करें'),
+            t('On the select screen swipe the photo left / right for the next / previous design. The modelling photo shows for just 1 second, with no waiting. In MY CART the NOT IN APP button (between ORDER NOW and SHARE) finds any design by its number.',
+                'चुनने वाली स्क्रीन पर फ़ोटो को बाएँ / दाएँ स्वाइप करें — अगला / पिछला डिज़ाइन। मॉडलिंग फ़ोटो सिर्फ़ 1 सेकंड, बिना इंतज़ार। MY CART में ऐप में नहीं बटन (ऑर्डर करें और शेयर के बीच) से नंबर डालकर कोई भी डिज़ाइन ढूँढें।')),
+        ('🔔', t('Notifications', 'नोटिफ़िकेशन'),
+            t('A tap opens the right screen: cart reminder → MY CART, orders → My Orders. Turn on the 9 PM new-design alert from DAILY UPDATE.',
+                'दबाते ही सही स्क्रीन खुलती है: कार्ट की याद → MY CART, ऑर्डर → My Orders। रात 9 बजे नए डिज़ाइन का अलर्ट DAILY UPDATE से चालू करें।')),
+      ];
 
   static const _customer = <(String, String, String)>[
     ('🛒', 'ORDER NOW in the cart',
@@ -93,6 +122,12 @@ class WhatsNewScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
+          UText(t('New in version $_newVersion', 'वर्ज़न $_newVersion में नया'),
+              key: const ValueKey('whats-new-latest'),
+              style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+          const SizedBox(height: 6),
+          for (final e in _newInVersion) _Item(e),
+          const SizedBox(height: 18),
           const UText('For customers',
               style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.8)),
           const SizedBox(height: 6),

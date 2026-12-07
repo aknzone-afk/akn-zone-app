@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../l10n.dart';
 
 import '../config.dart';
+import '../providers/providers.dart' show favoritesProvider;
+import '../services/drive_urls.dart';
 
 /// Progress towards the ₹30,000 minimum order, with the amount reached so far
 /// (owner, 11-Oct-2026: show "₹12,000 / ₹30,000").
-class MinOrderBar extends StatelessWidget {
+class MinOrderBar extends ConsumerWidget {
   final double progress;
   final bool below;
   final bool compact;
@@ -43,10 +46,30 @@ class MinOrderBar extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    // Owner 7-Dec-2026 (customer delight): a not-in-app design (PRE ORDER) has no printed price,
+    // so it does not move the bar — one small line says why (only when the cart holds one).
+    final pre = ref.watch(favoritesProvider.select((s) => s.any(DriveUrls.isOld)));
+    Widget preNote(TextAlign align) => Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            t('Pre order designs: the shop tells the price — not counted in $minLabel',
+                'प्री ऑर्डर डिज़ाइन: कीमत दुकान बताएगी — $minLabel में नहीं गिने जाते'),
+            key: const ValueKey('min-order-pre-note'),
+            textAlign: align,
+            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+          ),
+        );
     if (addOnTo != null) {
       const g = Color(0xFF2E7D32);
+      // Owner 7-Dec-2026 (customer delight): callers pass "today 3:00 PM (1 of 2 add-ons left)"
+      // in English — the Hindi sentence gets it in Hindi too.
+      final hiUntil = (addOnUntil ?? 'कल')
+          .replaceFirst('today', 'आज')
+          .replaceFirst('tomorrow', 'कल')
+          .replaceFirstMapped(RegExp(r'\((\d+) of (\d+) add-ons left\)'),
+              (m) => '(${m[2]} में से ${m[1]} बार बाकी)');
       return Container(
         width: double.infinity,
         padding: EdgeInsets.all(compact ? 8 : 12),
@@ -55,8 +78,10 @@ class MinOrderBar extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: g.withValues(alpha: 0.35)),
         ),
+        // Owner 7-Dec-2026 (customer delight): the add-on sentence in the chosen language too.
         child: Text(
-          '➕ ADD IN $addOnTo — no minimum order till ${addOnUntil ?? 'tomorrow'}. You can add to this order at most 2 times within 24 hours.',
+          t('➕ ADD IN $addOnTo — no minimum order till ${addOnUntil ?? 'tomorrow'}. You can add to this order at most 2 times within 24 hours.',
+              '➕ $addOnTo में जोड़ें — $hiUntil तक कोई मिनिमम ऑर्डर नहीं। इस ऑर्डर में 24 घंटे में ज़्यादा से ज़्यादा 2 बार जोड़ सकते हैं।'),
           style: TextStyle(
               color: g, fontWeight: FontWeight.w700, fontSize: compact ? 12 : 13),
         ),
@@ -76,12 +101,15 @@ class MinOrderBar extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: ok.withValues(alpha: 0.35)),
         ),
-        child: Text(
-          'Approx amount ${_rupees(amount)} + 5% GST',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-              color: ok, fontWeight: FontWeight.w900, fontSize: compact ? 16 : 18),
-        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(
+            'Approx amount ${_rupees(amount)} + 5% GST',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                color: ok, fontWeight: FontWeight.w900, fontSize: compact ? 16 : 18),
+          ),
+          if (pre) preNote(TextAlign.center),
+        ]),
       );
     }
     const unsure = false;
@@ -147,6 +175,7 @@ class MinOrderBar extends StatelessWidget {
               backgroundColor: color.withValues(alpha: 0.15),
             ),
           ),
+          if (pre) preNote(TextAlign.start),
         ],
       ),
     );

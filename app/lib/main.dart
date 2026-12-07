@@ -95,13 +95,9 @@ Future<void> main() async {
   );
 
   // Real push (owner 11-Oct): the bill / a shop reply rings the phone; a tap
-  // opens the chat. Non-fatal if Firebase is unavailable.
+  // opens the chat (other routes: see _openFromPush). Non-fatal if Firebase is unavailable.
   // ignore: unawaited_futures
-  PushService.init((route) => WidgetsBinding.instance.addPostFrameCallback((_) =>
-      // Owner 14-Oct: the 9 PM push opens the DAILY UPDATE folder.
-      // 19-Nov: the server also sends "/daily" ("new designs since your last order",
-      // the welcome push) — that opened the chat instead of DAILY UPDATE.
-      route == 'daily' || route == '/daily' ? _openDailyUpdate(kDailyUpdateFolder) : openChat()));
+  PushService.init((route) => WidgetsBinding.instance.addPostFrameCallback((_) => _openFromPush(route)));
 
   // Cold-launched by tapping the notification → open the folder after frame 1.
   if (launchPayload != null && launchPayload.isNotEmpty) {
@@ -112,6 +108,38 @@ Future<void> main() async {
 
 /// Root provider container, so the notification handler can force a refresh.
 ProviderContainer? _rootContainer;
+
+/// A tapped push opens the screen it talks about.
+void _openFromPush(String? route) {
+  // Owner 14-Oct: the 9 PM push opens the DAILY UPDATE folder.
+  // 19-Nov: the server also sends "/daily" ("new designs since your last order",
+  // the welcome push) — that opened the chat instead of DAILY UPDATE.
+  if (route == 'daily' || route == '/daily') {
+    _openDailyUpdate(kDailyUpdateFolder);
+    return;
+  }
+  // Owner 7-Dec-2026 (customer delight): the cart reminder ("/favorites") opens
+  // MY CART and an orders push ("/orders") opens My Orders — both used to open
+  // the chat. The "order in the app" invites ("/") stay on the catalogue.
+  if (route == '/favorites' || route == '/orders') {
+    _pushOnce(route!);
+    return;
+  }
+  if (route == '/') return;
+  openChat(); // "/chat", no route, or anything else: bill / shop message
+}
+
+/// Pushes [path] unless it is already the top screen — on a cold start Android
+/// hands the push's route to Flutter as the first page, so it may be open
+/// already (same guard as openChat).
+void _pushOnce(String path) {
+  try {
+    final cfg = appRouter.routerDelegate.currentConfiguration;
+    final top = cfg.isEmpty ? cfg.uri.path : cfg.last.matchedLocation;
+    if (top == path) return;
+  } catch (_) {}
+  appRouter.push(path);
+}
 
 /// Opens the daily-update folder from a notification tap AND pulls the latest
 /// from Drive on the spot, so the folder reflects exactly what's there now.
