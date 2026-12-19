@@ -10,8 +10,11 @@ class WhatsNewScreen extends StatelessWidget {
 
   /// Owner 7-Dec-2026 (customer delight): what is new for customers in this version, on top.
   /// Through t() (English / Hindi), so it is a getter, not part of the const list below.
-  static const _newVersion = '3.1.59';
+  static const _newVersion = '3.1.60';
   static List<(String, String, String)> get _newInVersion => [
+        ('🎬', t('See the saree in a video', 'साड़ी का वीडियो देखें'),
+            t('A design now opens straight on its own photo. Under it: SEE PHOTO and, when we have made one, SEE VIDEO — it plays right below the photo.',
+                'डिज़ाइन अब सीधे अपनी फ़ोटो पर खुलता है। नीचे फ़ोटो देखें और, अगर वीडियो बना है, तो वीडियो देखें — वीडियो फ़ोटो के ठीक नीचे चलता है।')),
         ('🪪', t('Easier sign-up', 'आसान साइन-अप'),
             t('Aadhaar is optional. No GST? Only a photo or video of your business is needed.',
                 'आधार ज़रूरी नहीं। GST नहीं है? सिर्फ़ आपके बिज़नेस की फ़ोटो या वीडियो चाहिए।')),
@@ -28,8 +31,8 @@ class WhatsNewScreen extends StatelessWidget {
             t('Removed a design from MY CART by mistake? Tap UNDO. On the order screen a selected design shows CHANGE. Share any selected designs to your customers — your margin % is remembered.',
                 'MY CART से गलती से डिज़ाइन हटा? वापस दबाएँ। ऑर्डर स्क्रीन पर चुने डिज़ाइन पर बदलें दिखता है। चुने हुए डिज़ाइन अपने ग्राहकों को शेयर करें — आपका मार्जिन % याद रहता है।')),
         ('👉', t('Swipe between designs', 'डिज़ाइन बदलने के लिए स्वाइप करें'),
-            t('On the select screen swipe the photo left / right for the next / previous design. The modelling photo shows for just 1 second, with no waiting. In MY CART the NOT IN APP button (between ORDER NOW and SHARE) finds any design by its number.',
-                'चुनने वाली स्क्रीन पर फ़ोटो को बाएँ / दाएँ स्वाइप करें — अगला / पिछला डिज़ाइन। मॉडलिंग फ़ोटो सिर्फ़ 1 सेकंड, बिना इंतज़ार। MY CART में ऐप में नहीं बटन (ऑर्डर करें और शेयर के बीच) से नंबर डालकर कोई भी डिज़ाइन ढूँढें।')),
+            t('On the select screen swipe the photo left / right for the next / previous design. In MY CART the NOT IN APP button (between ORDER NOW and SHARE) finds any design by its number.',
+                'चुनने वाली स्क्रीन पर फ़ोटो को बाएँ / दाएँ स्वाइप करें — अगला / पिछला डिज़ाइन। MY CART में ऐप में नहीं बटन (ऑर्डर करें और शेयर के बीच) से नंबर डालकर कोई भी डिज़ाइन ढूँढें।')),
         ('🔔', t('Notifications', 'नोटिफ़िकेशन'),
             t('A tap opens the right screen: cart reminder → MY CART, orders → My Orders. Turn on the 9 PM new-design alert from DAILY UPDATE.',
                 'दबाते ही सही स्क्रीन खुलती है: कार्ट की याद → MY CART, ऑर्डर → My Orders। रात 9 बजे नए डिज़ाइन का अलर्ट DAILY UPDATE से चालू करें।')),

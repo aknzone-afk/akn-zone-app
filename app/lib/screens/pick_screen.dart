@@ -11,9 +11,10 @@ import '../l10n.dart';
 import '../models/photo.dart';
 import '../providers/cart_value.dart' show cartValueProvider;
 import '../providers/providers.dart';
-import '../config.dart' show kModelFlashMs, kMinOrderValue;
+import '../config.dart' show kMinOrderValue;
 import '../services/order_service.dart' show OrderService;
 import '../widgets/bar_button.dart';
+import '../widgets/design_video.dart';
 import '../widgets/model_pic.dart';
 import '../widgets/pick_preview.dart';
 import '../services/drive_urls.dart';
@@ -42,6 +43,7 @@ class _PickScreenState extends ConsumerState<PickScreen> {
   double? _aspect; // width / height of the photo
   bool _crossMode = false; // ✕: tap a colour = do NOT send it
   List<List<int>>? _points;
+  bool _videoOn = false; // SEE VIDEO pressed: it plays under the photo
 
   @override
   void initState() {
@@ -53,44 +55,7 @@ class _PickScreenState extends ConsumerState<PickScreen> {
       // ignore: unawaited_futures
       ref.read(piecesProvider.notifier).ensureOld(widget.photoId);
       await _guideOnce();
-      await _flashModel();
     });
-  }
-
-  /// Owner 26-Oct (2): opening any design first shows its modelling photo for
-  /// about a second, then the normal photo. No modelling photo = straight to
-  /// the photo; a slow download never holds the customer (gives up quietly).
-  /// Length from app-config "model_flash_ms" (0 = off).
-  /// Owner 7-Dec: the modelling photo stays 1 second — no black loading wait
-  /// before it. The photo is fetched first with the design already on screen;
-  /// when it is not there within 0.7 s it is skipped this time (the download
-  /// carries on, so the next open shows it at once). The designs a swipe goes
-  /// to are fetched ahead.
-  Future<void> _flashModel() async {
-    if (kModelFlashMs <= 0 || !mounted) return;
-    final design = _photo?.designNumber;
-    if (design == null) return;
-    Map<String, List<String>> all;
-    try {
-      all = await ref.read(modelPicsProvider.future).timeout(const Duration(seconds: 2));
-    } catch (_) {
-      return;
-    }
-    if (!mounted) return;
-    for (final dir in const [1, -1]) {
-      final n = _navPhoto(dir);
-      final np = n == null ? const <String>[] : modelPicsOf(all, n.designNumber);
-      if (np.isNotEmpty) warmModelPic(np.first);
-    }
-    final pics = modelPicsOf(all, design);
-    if (pics.isEmpty) return;
-    final ready = await fetchModelPic(pics.first, attempts: 2)
-        .timeout(const Duration(milliseconds: 700), onTimeout: () => null);
-    if (ready == null || !mounted) return;
-    await showModelPic(context, pics,
-        autoClose: Duration(milliseconds: kModelFlashMs),
-        giveUpAfter: const Duration(milliseconds: 1500),
-        barrier: Colors.black);
   }
 
   /// First time only: a big, simple picture-guide of how to select.
@@ -863,8 +828,13 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                 // bar 64, UNDO row 72, modelling-pic row 62 (when shown).
                 // 7-Dec-2026: the PREVIOUS / NEXT bar is gone (swipe instead),
                 // so the photo may use its 72 — 16 kept as a small swipe strip.
-                final hasModel = modelPicsOf(ref.watch(modelPicsProvider).valueOrNull, photo.designNumber).isNotEmpty;
-                final room = outer.maxHeight - 64 - 72 - (hasModel ? 62 : 0) - 16;
+                // 19-Dec-2026: while the video plays it takes its place under the
+                // photo; the photo gets smaller, UNDO / CLEAR step aside.
+                final pics = modelPicsOf(ref.watch(modelPicsProvider).valueOrNull, photo.designNumber);
+                final vids = modelPicsOf(ref.watch(designVideosProvider).valueOrNull, photo.designNumber);
+                final showVideo = _videoOn && vids.isNotEmpty;
+                final videoH = showVideo ? math.min(outer.maxWidth * 0.62, outer.maxHeight * 0.42) : 0.0;
+                final room = outer.maxHeight - 64 - (showVideo ? 0 : 72) - (pics.isNotEmpty || vids.isNotEmpty ? 62 : 0) - videoH - 16;
                 if (ih > room) {
                   ih = math.max(80.0, room);
                   iw = ih * a;
@@ -1002,7 +972,7 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                         })),
                     ),
                   ),
-                  Padding(
+                  if (!showVideo) Padding(
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
                     child: Row(children: [
             Expanded(
@@ -1025,42 +995,42 @@ class _PickScreenState extends ConsumerState<PickScreen> {
             ),
           ]),
                   ),
-                  // Owner 26-Oct: the modelling photo (12 X 18) of this design.
-                  Builder(builder: (context) {
-                    final pics = modelPicsOf(ref.watch(modelPicsProvider).valueOrNull, photo.designNumber);
-                    if (pics.isEmpty) return const SizedBox.shrink();
-                    warmModelPic(pics.first); // first tap = instant
-                    // Thumbnail of the photo first, the words beside it; the
-                    // viewer closes 2.5 s after the photo is on screen.
-                    return Padding(
+                  // Owner 19-Dec-2026: SEE PHOTO (the modelling photo) and, beside it,
+                  // SEE VIDEO. Only what this design has is shown.
+                  if (pics.isNotEmpty || vids.isNotEmpty)
+                    Padding(
                       padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-                      child: Material(
-                        color: const Color(0xFF7A1B2F),
-                        borderRadius: BorderRadius.circular(14),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => showModelPic(context, pics, autoClose: const Duration(milliseconds: 2500)),
-                          child: SizedBox(
-                            height: 52,
-                            child: Row(children: [
-                              const SizedBox(width: 8),
-                              ModelThumb(pics.first),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(t('SEE MODELLING PIC', 'मॉडलिंग फ़ोटो देखें'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: 0.6)),
-                              ),
-                              const Icon(Icons.chevron_right_rounded, color: Colors.white70),
-                              const SizedBox(width: 6),
-                            ]),
+                      child: Row(children: [
+                        if (pics.isNotEmpty)
+                          Expanded(child: Builder(builder: (context) {
+                            warmModelPic(pics.first); // first tap = instant
+                            return _MediaButton(
+                              key: const ValueKey('see-photo'),
+                              lead: ModelThumb(pics.first),
+                              label: t('SEE PHOTO', 'फ़ोटो देखें'),
+                              onTap: () => showModelPic(context, pics, autoClose: const Duration(milliseconds: 2500)),
+                            );
+                          })),
+                        if (pics.isNotEmpty && vids.isNotEmpty) const SizedBox(width: 10),
+                        if (vids.isNotEmpty)
+                          Expanded(
+                            child: _MediaButton(
+                              key: const ValueKey('see-video'),
+                              lead: Icon(showVideo ? Icons.close_rounded : Icons.play_circle_fill_rounded,
+                                  color: Colors.white, size: 34),
+                              label: showVideo ? t('CLOSE VIDEO', 'वीडियो बंद करें') : t('SEE VIDEO', 'वीडियो देखें'),
+                              onTap: () => setState(() => _videoOn = !_videoOn),
+                            ),
                           ),
-                        ),
-                      ),
-                    );
-                  }),
+                      ]),
+                    ),
+                  if (showVideo)
+                    SizedBox(
+                      key: const ValueKey('design-video'),
+                      width: double.infinity,
+                      height: videoH,
+                      child: DesignVideo(urls: vids),
+                    ),
                   // Owner 9-Nov: a swipe left / right in the empty black space
                   // opens the next / previous design. Owner 7-Dec-2026: no
                   // PREVIOUS / NEXT buttons there any more — the space is
@@ -1117,4 +1087,41 @@ class _PickScreenState extends ConsumerState<PickScreen> {
       ),
     );
   }
+}
+
+/// One half of the SEE PHOTO / SEE VIDEO row.
+class _MediaButton extends StatelessWidget {
+  final Widget lead;
+  final String label;
+  final VoidCallback onTap;
+  const _MediaButton({super.key, required this.lead, required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: const Color(0xFF7A1B2F),
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: 52,
+            child: Row(children: [
+              const SizedBox(width: 8),
+              lead,
+              const SizedBox(width: 8),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(label,
+                      maxLines: 1,
+                      style: const TextStyle(
+                          color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ]),
+          ),
+        ),
+      );
 }
