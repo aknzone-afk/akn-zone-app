@@ -1,5 +1,5 @@
 // Owner 19-Dec-2026: a design opens straight on its own photo; SEE PHOTO and
-// SEE VIDEO under it; the video opens alone on a black screen and can be turned. Run by hand:
+// SEE VIDEO under it; the video plays under the photo, full screen can be turned. Run by hand:
 //   gh workflow run store-shots.yml -f target=integration_test/design_video_test.dart
 import 'dart:async';
 import 'dart:convert';
@@ -82,30 +82,27 @@ void main() {
       await wait(t, 0.5);
     }
     expect(find.byType(VideoPlayer), findsOneWidget);
-    await wait(t, 1);
-    await binding.takeScreenshot('v2_video_opens');
     await wait(t, 4);
-    expect(k('video-play'), findsNothing, reason: 'only the video is left on the screen');
-    expect(k('video-close'), findsNothing);
-    final screen = t.getRect(k('design-video')), pic = t.getRect(find.byType(VideoPlayer));
-    expect(pic.width, closeTo(screen.width, 1));
-    expect((pic.center.dy - screen.center.dy).abs(), lessThan(40), reason: 'in the middle of the screen');
+    // photo, the video right under it, then the buttons with CLOSE VIDEO
+    final box = t.getRect(k('inline-video')), photoBox = t.getRect(k('pick-photo-swipe'));
+    debugPrint('SV photo bottom ${photoBox.bottom.round()}, video ${box.top.round()}-${box.bottom.round()}, button ${t.getRect(videoBtn).top.round()}');
+    expect(box.top - photoBox.bottom, inInclusiveRange(0, 12));
+    expect(t.getRect(videoBtn).top, greaterThanOrEqualTo(box.bottom));
+    expect(find.text('CLOSE VIDEO'), findsOneWidget);
     final a = playing().value.position;
     await wait(t, 3);
     final b = playing().value.position;
     debugPrint('SV playing ${playing().value.isPlaying} at $a then $b of ${playing().value.duration}');
     expect(b, isNot(a), reason: 'the video must move');
-    await binding.takeScreenshot('v3_only_video');
+    await binding.takeScreenshot('v2_video_under_photo');
 
     // pause, 5 s back, 5 s forward, the line, play
-    await bar();
     await t.tap(k('video-play'));
     await wait(t, 1.5);
     expect(playing().value.isPlaying, isFalse);
     final p0 = ms();
-    await wait(t, 5);
+    await wait(t, 4);
     expect(ms(), p0, reason: 'paused = the picture stands still');
-    expect(k('video-play'), findsOneWidget, reason: 'the bar stays while paused');
     await t.tap(k('video-back'));
     await wait(t, 2);
     final p1 = ms();
@@ -117,18 +114,33 @@ void main() {
     await wait(t, 2);
     final end = playing().value.duration.inMilliseconds;
     debugPrint('SV paused at $p0, back $p1, middle of the line ${ms()} of $end');
-    expect(ms(), closeTo(end / 2, end * 0.08));
-    await binding.takeScreenshot('v4_paused_bar');
+    expect(ms(), closeTo(end / 2, end * 0.1));
+    await binding.takeScreenshot('v3_paused');
     await t.drag(k('video-line'), const Offset(-400, 0)); // pull it to the start
     await wait(t, 2);
     expect(ms(), lessThan(end * 0.1));
     expect(playing().value.isPlaying, isFalse, reason: 'moving the line does not start a paused video');
+    await t.tap(k('video-inline-picture')); // a tap on the picture plays it
+    await wait(t, 1.5);
+    expect(playing().value.isPlaying, isTrue);
+
+    // full screen: the same video goes on; after 3 s nothing but the video
+    final before = ms();
+    await t.tap(k('video-full'));
+    await wait(t, 5);
+    expect(playing().value.isPlaying, isTrue);
+    expect(ms(), greaterThan(before));
+    expect(k('video-play'), findsNothing, reason: 'only the video is left on the screen');
+    final pic = t.getRect(find.byType(VideoPlayer));
+    await binding.takeScreenshot('v4_full_screen');
+    await bar();
+    await t.tap(k('video-play'));
+    await wait(t, 1);
 
     // ROTATE: the video fills the long side of the upright phone, the bar works there too
     await t.tap(k('video-turn'));
     await wait(t, 1);
     final big = t.getRect(find.byType(VideoPlayer));
-    debugPrint('SV upright $pic, rotated $big, screen $screen');
     expect(big.height, greaterThan(big.width));
     expect(big.width * big.height, greaterThan(pic.width * pic.height * 1.8));
     await t.tap(k('video-play'));
@@ -165,6 +177,11 @@ void main() {
     await t.tap(k('video-close'));
     await wait(t, 4);
     expect(find.byType(DesignVideoPage), findsNothing);
+    expect(playing().value.isPlaying, isTrue, reason: 'it goes on under the photo');
+    await t.tap(videoBtn); // CLOSE VIDEO
+    await wait(t, 2);
+    expect(find.byType(VideoPlayer), findsNothing);
+    expect(find.text('SEE VIDEO'), findsOneWidget);
     final back = MediaQuery.sizeOf(t.element(photoBtn));
     expect(back.height, greaterThan(back.width), reason: 'the app is upright again');
     await binding.takeScreenshot('v7_back_on_design');

@@ -43,6 +43,7 @@ class _PickScreenState extends ConsumerState<PickScreen> {
   double? _aspect; // width / height of the photo
   bool _crossMode = false; // ✕: tap a colour = do NOT send it
   List<List<int>>? _points;
+  bool _videoOn = false; // SEE VIDEO pressed: it plays under the photo
 
   @override
   void initState() {
@@ -830,7 +831,15 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                 // so the photo may use its 72 — 16 kept as a small swipe strip.
                 final pics = modelPicsOf(ref.watch(modelPicsProvider).valueOrNull, photo.designNumber);
                 final vids = modelPicsOf(ref.watch(designVideosProvider).valueOrNull, photo.designNumber);
-                final room = outer.maxHeight - 64 - 72 - (pics.isNotEmpty || vids.isNotEmpty ? 62 : 0) - 16;
+                // Owner 19-Dec-2026: the video plays right under the photo, the
+                // buttons come below it. While it is open UNDO / CLEAR and the
+                // swipe strip step aside, so photo and video both stay big.
+                final showVideo = _videoOn && vids.isNotEmpty;
+                final free = outer.maxHeight - 64 - (showVideo ? 6 : 72 + 16) - (pics.isNotEmpty || vids.isNotEmpty ? 62 : 0);
+                final videoH = showVideo
+                    ? math.max(0.0, math.min(outer.maxWidth * 9 / 16, (free - kPlayerRowHeight) * 0.56)) + kPlayerRowHeight
+                    : 0.0;
+                final room = free - videoH;
                 if (ih > room) {
                   ih = math.max(80.0, room);
                   iw = ih * a;
@@ -968,7 +977,7 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                         })),
                     ),
                   ),
-                  Padding(
+                  if (!showVideo) Padding(
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
                     child: Row(children: [
             Expanded(
@@ -991,6 +1000,16 @@ class _PickScreenState extends ConsumerState<PickScreen> {
             ),
           ]),
                   ),
+                  if (showVideo)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: SizedBox(
+                        key: const ValueKey('inline-video'),
+                        width: double.infinity,
+                        height: videoH,
+                        child: DesignVideo(key: ValueKey(vids.first), urls: vids),
+                      ),
+                    ),
                   // Owner 19-Dec-2026: SEE PHOTO (the modelling photo) and, beside it,
                   // SEE VIDEO. Only what this design has is shown.
                   if (pics.isNotEmpty || vids.isNotEmpty)
@@ -1012,9 +1031,10 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                           Expanded(
                             child: _MediaButton(
                               key: const ValueKey('see-video'),
-                              lead: const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 34),
-                              label: t('SEE VIDEO', 'वीडियो देखें'),
-                              onTap: () => showDesignVideo(context, vids), // only the video, full screen
+                              lead: Icon(showVideo ? Icons.close_rounded : Icons.play_circle_fill_rounded,
+                                  color: Colors.white, size: 34),
+                              label: showVideo ? t('CLOSE VIDEO', 'वीडियो बंद करें') : t('SEE VIDEO', 'वीडियो देखें'),
+                              onTap: () => setState(() => _videoOn = !_videoOn),
                             ),
                           ),
                       ]),

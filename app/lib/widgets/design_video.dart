@@ -6,59 +6,33 @@ import 'package:video_player/video_player.dart';
 
 import '../l10n.dart';
 
-/// Owner 19-Dec-2026: SEE VIDEO opens like a video in WhatsApp — only the
-/// video, in the middle of a black screen, nothing else.
-///
-/// Tap = the player bar comes / goes (it also goes by itself after 3 seconds):
-/// 5 s back, pause / play, 5 s forward, a line to drag, the time, ROTATE and
-/// ✕. The phone turned sideways turns the video too; ROTATE does the same for
-/// a phone whose own rotation is switched off. Pull down = close. Nothing is
-/// downloaded before the customer asks for the video.
-Future<void> showDesignVideo(BuildContext context, List<String> urls) {
-  if (urls.isEmpty) return Future<void>.value();
-  return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-    transitionDuration: const Duration(milliseconds: 180),
-    reverseTransitionDuration: const Duration(milliseconds: 150),
-    pageBuilder: (_, __, ___) => DesignVideoPage(urls: urls),
-    transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
-  ));
-}
-
-class DesignVideoPage extends StatefulWidget {
+/// Owner 19-Dec-2026 (his last word): SEE VIDEO plays right under the design's
+/// photo, CLOSE VIDEO comes below the video. One slim row under the picture:
+/// 5 s back, pause / play, 5 s forward, a line to drag, full screen. A tap on
+/// the picture pauses / plays.
+class DesignVideo extends StatefulWidget {
   final List<String> urls;
-  const DesignVideoPage({super.key, required this.urls});
+  const DesignVideo({super.key, required this.urls});
 
   @override
-  State<DesignVideoPage> createState() => _DesignVideoPageState();
+  State<DesignVideo> createState() => _DesignVideoState();
 }
 
-class _DesignVideoPageState extends State<DesignVideoPage> {
+/// Height of the slim player row (the select screen keeps room for it).
+const double kPlayerRowHeight = 48;
+
+class _DesignVideoState extends State<DesignVideo> {
   VideoPlayerController? _c;
   int _i = 0;
   bool _failed = false;
-  bool _turned = false; // ROTATE pressed (an upright phone shows the video sideways)
-  bool _bar = true; // player bar + ✕ are on the screen
-  bool _touching = false; // a finger is on the bar: it stays
-  Timer? _hide;
+  bool _full = false; // our own full screen is open: the video goes on there
   bool _covered = false, _held = false; // another screen is on top: the song stops
 
   @override
   void initState() {
     super.initState();
-    // the app itself is upright only (main.dart); the video may turn
-    SystemChrome.setPreferredOrientations(const [
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
     _open();
   }
-
-  /// Back to upright before the design's page is seen again.
-  void _upright() => SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.portraitUp,
-        DeviceOrientation.portraitDown,
-      ]);
 
   Future<void> _open() async {
     final old = _c;
@@ -78,7 +52,7 @@ class _DesignVideoPageState extends State<DesignVideoPage> {
       } else {
         await c.play();
       }
-      if (mounted) _show();
+      if (mounted) setState(() {});
     } catch (_) {
       if (mounted && _c == c) setState(() => _failed = true);
     }
@@ -87,7 +61,7 @@ class _DesignVideoPageState extends State<DesignVideoPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _covered = !(ModalRoute.isCurrentOf(context) ?? true);
+    _covered = !(ModalRoute.isCurrentOf(context) ?? true) && !_full;
     final c = _c;
     if (c == null || !c.value.isInitialized) return;
     if (_covered && c.value.isPlaying) {
@@ -101,9 +75,152 @@ class _DesignVideoPageState extends State<DesignVideoPage> {
 
   @override
   void dispose() {
+    _c?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _fullScreen() async {
+    final c = _c;
+    if (c == null || !c.value.isInitialized || _full) return;
+    _full = true;
+    await showDesignVideo(context, c);
+    _full = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c;
+    if (_failed || c == null) return Center(child: _retryButton(_open));
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: c,
+      builder: (context, v, _) {
+        if (v.hasError) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _c == c && !_failed) setState(() => _failed = true);
+          });
+        }
+        if (!v.isInitialized) {
+          return const Center(key: ValueKey('video-loading'), child: CircularProgressIndicator(color: Colors.white));
+        }
+        return Column(children: [
+          Expanded(
+            child: Stack(children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  key: const ValueKey('video-inline-picture'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => v.isPlaying ? c.pause() : c.play(),
+                  child: Center(
+                    child: AspectRatio(
+                      aspectRatio: v.aspectRatio,
+                      child: Stack(alignment: Alignment.center, children: [
+                        VideoPlayer(c),
+                        if (v.isPlaying && v.isBuffering) const CircularProgressIndicator(color: Colors.white),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.urls.length > 1)
+                Positioned(
+                  top: 4,
+                  left: 6,
+                  child: FilledButton.icon(
+                    key: const ValueKey('video-next'),
+                    style: FilledButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                    icon: const Icon(Icons.skip_next_rounded),
+                    label: Text('${_i % widget.urls.length + 1} / ${widget.urls.length}'),
+                    onPressed: () {
+                      _i++;
+                      _open();
+                    },
+                  ),
+                ),
+            ]),
+          ),
+          _PlayerBar(c, wide: false, onFull: _fullScreen),
+        ]);
+      },
+    );
+  }
+}
+
+Widget _retryButton(VoidCallback again) => TextButton.icon(
+      key: const ValueKey('video-retry'),
+      onPressed: again,
+      icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+      label: Text(t('The video did not open — tap to retry', 'वीडियो नहीं खुला — फिर से दबाएँ'),
+          style: const TextStyle(color: Colors.white)),
+    );
+
+/// Full screen of the same video, going on where it is — only the video, in
+/// the middle of a black screen.
+///
+/// Tap = the player bar comes / goes (it also goes by itself after 3 seconds):
+/// 5 s back, pause / play, 5 s forward, a line to drag, the time, ROTATE and
+/// ✕. The phone turned sideways turns the video too; ROTATE does the same for
+/// a phone whose own rotation is switched off. Pull down = close.
+Future<void> showDesignVideo(BuildContext context, VideoPlayerController c) {
+  return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
+    transitionDuration: const Duration(milliseconds: 180),
+    reverseTransitionDuration: const Duration(milliseconds: 150),
+    pageBuilder: (_, __, ___) => DesignVideoPage(c),
+    transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
+  ));
+}
+
+class DesignVideoPage extends StatefulWidget {
+  final VideoPlayerController c; // belongs to the video under the photo
+  const DesignVideoPage(this.c, {super.key});
+
+  @override
+  State<DesignVideoPage> createState() => _DesignVideoPageState();
+}
+
+class _DesignVideoPageState extends State<DesignVideoPage> {
+  VideoPlayerController get _c => widget.c;
+  bool _turned = false; // ROTATE pressed (an upright phone shows the video sideways)
+  bool _bar = true; // player bar + ✕ are on the screen
+  bool _touching = false; // a finger is on the bar: it stays
+  Timer? _hide;
+  bool _covered = false, _held = false; // another screen is on top: the song stops
+
+  @override
+  void initState() {
+    super.initState();
+    // the app itself is upright only (main.dart); the video may turn
+    SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    _hideLater();
+  }
+
+  /// Back to upright before the design's page is seen again.
+  void _upright() => SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ]);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _covered = !(ModalRoute.isCurrentOf(context) ?? true);
+    final c = _c;
+    if (_covered && c.value.isPlaying) {
+      _held = true;
+      c.pause();
+    } else if (!_covered && _held) {
+      _held = false;
+      c.play();
+    }
+  }
+
+  @override
+  void dispose() {
     _hide?.cancel();
     _upright();
-    _c?.dispose();
     super.dispose();
   }
 
@@ -119,13 +236,13 @@ class _DesignVideoPageState extends State<DesignVideoPage> {
     _hide?.cancel();
     _hide = Timer(const Duration(seconds: 3), () {
       if (!mounted) return;
-      if (_touching || _failed || !(_c?.value.isPlaying ?? false)) return _hideLater();
+      if (_touching || !_c.value.isPlaying) return _hideLater();
       setState(() => _bar = false);
     });
   }
 
   void _tap() {
-    if (_bar && (_c?.value.isPlaying ?? false)) {
+    if (_bar && _c.value.isPlaying) {
       _hide?.cancel();
       setState(() => _bar = false);
     } else {
@@ -140,13 +257,10 @@ class _DesignVideoPageState extends State<DesignVideoPage> {
     final size = MediaQuery.sizeOf(context);
     final sideways = size.width > size.height; // the phone itself is turned
     final c = _c;
-    final ready = c != null && !_failed && c.value.isInitialized;
     final turned = _turned && !sideways;
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) return;
-        _upright();
-        _c?.pause();
+        if (didPop) _upright();
       },
       child: Scaffold(
         key: const ValueKey('design-video'),
@@ -165,10 +279,10 @@ class _DesignVideoPageState extends State<DesignVideoPage> {
                     onVerticalDragEnd: (d) {
                       if ((d.primaryVelocity ?? 0) > 700) _close();
                     },
-                    child: Center(child: _failed || c == null ? _retry() : _picture(c)),
+                    child: Center(child: _picture(c)),
                   ),
                 ),
-                if (ready && _bar)
+                if (_bar)
                   Positioned(
                     left: 0,
                     right: 0,
@@ -187,7 +301,7 @@ class _DesignVideoPageState extends State<DesignVideoPage> {
                       ),
                     ),
                   ),
-                if (_bar || !ready)
+                if (_bar)
                   Positioned(
                     top: 8,
                     right: 8,
@@ -197,21 +311,6 @@ class _DesignVideoPageState extends State<DesignVideoPage> {
                       style: IconButton.styleFrom(backgroundColor: Colors.black54),
                       icon: const Icon(Icons.close_rounded, color: Colors.white, size: 30),
                       onPressed: _close,
-                    ),
-                  ),
-                if (ready && _bar && widget.urls.length > 1)
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: FilledButton.icon(
-                      key: const ValueKey('video-next'),
-                      style: FilledButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
-                      icon: const Icon(Icons.skip_next_rounded),
-                      label: Text('${_i % widget.urls.length + 1} / ${widget.urls.length}'),
-                      onPressed: () {
-                        _i++;
-                        _open();
-                      },
                     ),
                   ),
               ]),
@@ -227,26 +326,10 @@ class _DesignVideoPageState extends State<DesignVideoPage> {
     _hideLater();
   }
 
-  Widget _retry() => TextButton.icon(
-        key: const ValueKey('video-retry'),
-        onPressed: _open,
-        icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-        label: Text(t('The video did not open — tap to retry', 'वीडियो नहीं खुला — फिर से दबाएँ'),
-            style: const TextStyle(color: Colors.white)),
-      );
-
   Widget _picture(VideoPlayerController c) => ValueListenableBuilder<VideoPlayerValue>(
         valueListenable: c,
         child: VideoPlayer(c),
         builder: (_, v, video) {
-          if (v.hasError) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && _c == c && !_failed) setState(() => _failed = true);
-            });
-          }
-          if (!v.isInitialized) {
-            return const CircularProgressIndicator(key: ValueKey('video-loading'), color: Colors.white);
-          }
           return AspectRatio(
             aspectRatio: v.aspectRatio,
             child: Stack(alignment: Alignment.center, children: [
@@ -263,7 +346,8 @@ class _PlayerBar extends StatefulWidget {
   final VideoPlayerController c;
   final bool wide; // sideways: everything in one row
   final VoidCallback? onTurn;
-  const _PlayerBar(this.c, {required this.wide, this.onTurn});
+  final VoidCallback? onFull; // given = the slim row under the design's photo
+  const _PlayerBar(this.c, {required this.wide, this.onTurn, this.onFull});
 
   @override
   State<_PlayerBar> createState() => _PlayerBarState();
@@ -289,15 +373,17 @@ class _PlayerBarState extends State<_PlayerBar> {
         key: ValueKey(key),
         tooltip: tip,
         padding: EdgeInsets.zero,
-        constraints: const BoxConstraints.tightFor(width: 56, height: 56),
+        constraints: widget.onFull != null
+            ? const BoxConstraints.tightFor(width: 46, height: kPlayerRowHeight)
+            : const BoxConstraints.tightFor(width: 56, height: 56),
         icon: Icon(icon, color: Colors.white, size: size),
         onPressed: onTap,
       );
 
   @override
   Widget build(BuildContext context) => Container(
-        color: const Color(0x99000000),
-        padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+        color: widget.onFull != null ? const Color(0xFF1B1A18) : const Color(0x99000000),
+        padding: widget.onFull != null ? const EdgeInsets.symmetric(horizontal: 4) : const EdgeInsets.fromLTRB(8, 4, 8, 4),
         child: ValueListenableBuilder<VideoPlayerValue>(
           valueListenable: widget.c,
           builder: (context, v, _) {
@@ -311,7 +397,7 @@ class _PlayerBarState extends State<_PlayerBar> {
               _btn('video-back', Icons.replay_5_rounded, t('5 seconds back', '5 सेकंड पीछे'), () => _step(-5)),
               _btn('video-play', v.isPlaying ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
                   v.isPlaying ? t('Pause', 'रोकें') : t('Play', 'चलाएँ'),
-                  () => v.isPlaying ? widget.c.pause() : widget.c.play(), size: 50),
+                  () => v.isPlaying ? widget.c.pause() : widget.c.play(), size: widget.onFull != null ? 40 : 50),
               _btn('video-forward', Icons.forward_5_rounded, t('5 seconds forward', '5 सेकंड आगे'), () => _step(5)),
             ];
             final turn = widget.onTurn == null
@@ -327,6 +413,19 @@ class _PlayerBarState extends State<_PlayerBar> {
                         textScaler: TextScaler.noScaling,
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                   );
+            if (widget.onFull != null) {
+              return SizedBox(
+                height: kPlayerRowHeight,
+                child: Row(children: [
+                  ...buttons,
+                  Expanded(child: line),
+                  Text(_clock(at),
+                      textScaler: TextScaler.noScaling,
+                      style: const TextStyle(color: Colors.white, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
+                  _btn('video-full', Icons.fullscreen_rounded, t('Full screen', 'पूरी स्क्रीन'), widget.onFull!),
+                ]),
+              );
+            }
             if (widget.wide) {
               return Row(children: [...buttons, Expanded(child: line), clock, const SizedBox(width: 8), turn]);
             }
