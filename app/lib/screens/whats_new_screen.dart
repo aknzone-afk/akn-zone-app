@@ -12,6 +12,9 @@ class WhatsNewScreen extends StatelessWidget {
   /// Through t() (English / Hindi), so it is a getter, not part of the const list below.
   static const _newVersion = '3.1.61';
   static List<(String, String, String)> get _newInVersion => [
+        ('📤', t('Share photos & videos', 'फ़ोटो और वीडियो शेयर करें'),
+            t('Select designs, tap Share and choose SEND PHOTOS & VIDEOS. With your own margin, tick SEND THE VIDEOS TOO — no price is shown in the videos.',
+                'डिज़ाइन चुनें, शेयर दबाएँ और फ़ोटो और वीडियो भेजें चुनें। अपने मार्जिन के साथ भेजते समय वीडियो भी भेजें पर टिक करें — वीडियो में रेट नहीं दिखता।')),
         ('🎬', t('See the saree in a video', 'साड़ी का वीडियो देखें'),
             t('A design now opens straight on its own photo. Under it: SEE PHOTO and, when we have made one, SEE VIDEO — it opens on the full screen. Tap it to pause, go 5 seconds back or forward, or ROTATE.',
                 'डिज़ाइन अब सीधे अपनी फ़ोटो पर खुलता है। नीचे फ़ोटो देखें और, अगर वीडियो बना है, तो वीडियो देखें — वीडियो पूरी स्क्रीन पर खुलता है। उस पर टैप करके रोकें, 5 सेकंड आगे-पीछे करें या घुमाएँ।')),

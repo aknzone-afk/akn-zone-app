@@ -1,4 +1,5 @@
 import 'package:catalog_app/widgets/caps_text.dart';
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -13,6 +14,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
+import '../l10n.dart';
 import '../models/photo.dart';
 import 'drive_urls.dart';
 import 'edit_service.dart';
@@ -92,16 +94,66 @@ class WhatsAppShare {
     double gstPercent = 0,
     Map<String, int>? manualPrices,
     bool asPdf = false,
+    List<List<String>> videos = const [],
   }) async {
-    final files = await _resolveFiles(
+    final count = videos.fold<int>(0, (a, v) => a + v.length);
+    final cancel = CancelToken();
+    final got = ValueNotifier<int>(0);
+    final prepared = prepareFiles(
       photos: photos,
       editService: editService,
       dio: dio,
       markupPercent: markupPercent,
       gstPercent: gstPercent,
       manualPrices: manualPrices,
+      videos: videos,
+      onVideo: () => got.value++,
+      cancel: cancel,
     );
+    ({List<File> files, int videosMissing})? ready;
+    if (count == 0) {
+      ready = await prepared;
+    } else {
+      // Videos are a few MB each: show how far it is, with a way out.
+      final nav = Navigator.of(context, rootNavigator: true);
+      var done = false;
+      final box = DialogRoute<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          key: const ValueKey('share-getting-videos'),
+          content: ValueListenableBuilder<int>(
+            valueListenable: got,
+            builder: (_, n, __) => Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(t('Getting the videos… $n of $count', 'वीडियो ला रहे हैं… $n / $count'), textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              LinearProgressIndicator(value: n == 0 ? null : n / count),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(t('Cancel', 'रद्द करें'))),
+          ],
+        ),
+      );
+      unawaited(nav.push(box).then((_) {
+        if (!done) cancel.cancel();
+      }));
+      try {
+        ready = await Future.any<({List<File> files, int videosMissing})?>(
+            [prepared, cancel.whenCancel.then((_) => null)]);
+      } finally {
+        done = true;
+        if (box.isActive) nav.removeRoute(box);
+      }
+      if (ready == null) return; // the customer pressed Cancel
+    }
+    final files = ready.files;
     if (!context.mounted) return;
+    if (ready.videosMissing > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: UText(t('${ready.videosMissing} video(s) could not be downloaded — the rest is sent.',
+              '${ready.videosMissing} वीडियो नहीं आए — बाकी सब भेज रहे हैं।'))));
+    }
     if (files.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: UText('Nothing to share.')),
@@ -159,7 +211,7 @@ class WhatsAppShare {
     await Share.shareXFiles(
       files
           .map((f) =>
-              XFile(f.path, name: p.basename(f.path), mimeType: 'image/jpeg'))
+              XFile(f.path, name: p.basename(f.path), mimeType: _isVideo(f) ? 'video/mp4' : 'image/jpeg'))
           .toList(),
       text: (message != null && message.isNotEmpty) ? message : null,
       // iOS requires a non-zero anchor rect for the share-sheet popover.
@@ -300,7 +352,93 @@ class WhatsAppShare {
     }
   }
 
-  static Future<List<File>> _resolveFiles({
+  static bool _isVideo(File f) => f.path.toLowerCase().endsWith('.mp4');
+
+  /// Everything to send, design by design: its photo, then its video(s).
+  @visibleForTesting
+  static Future<({List<File> files, int videosMissing})> prepareFiles({
+    required List<Photo> photos,
+    required EditService editService,
+    required Dio dio,
+    double markupPercent = 0,
+    double gstPercent = 0,
+    Map<String, int>? manualPrices,
+    List<List<String>> videos = const [],
+    VoidCallback? onVideo,
+    CancelToken? cancel,
+  }) async {
+    final getVideos = _resolveVideos(videos, dio, onVideo, cancel); // never throws
+    final pics = await _resolveFiles(
+      photos: photos,
+      editService: editService,
+      dio: dio,
+      markupPercent: markupPercent,
+      gstPercent: gstPercent,
+      manualPrices: manualPrices,
+    );
+    final vids = await getVideos;
+    final wanted = videos.fold<int>(0, (a, v) => a + v.length);
+    final have = vids.fold<int>(0, (a, v) => a + v.length);
+    return (
+      files: [
+        for (var i = 0; i < pics.length; i++) ...[
+          if (pics[i] != null) pics[i]!,
+          if (i < vids.length) ...vids[i],
+        ],
+      ],
+      videosMissing: wanted - have,
+    );
+  }
+
+  /// Downloads the videos into the share folder, 3 at a time, twice if needed.
+  static Future<List<List<File>>> _resolveVideos(
+      List<List<String>> videos, Dio dio, VoidCallback? onVideo, CancelToken? cancel) async {
+    final out = [for (final v in videos) List<File?>.filled(v.length, null)];
+    final queue = [
+      for (var i = 0; i < videos.length; i++)
+        for (var j = 0; j < videos[i].length; j++) (i, j),
+    ];
+    if (queue.isEmpty) return const [];
+    final dir = Directory(p.join((await getApplicationSupportDirectory()).path, 'share'));
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+
+    Future<File?> one(String url) async {
+      final u = Uri.parse(url);
+      final f = File(p.join(dir.path,
+          'vid_${p.basenameWithoutExtension(u.path)}_${u.queryParameters['v'] ?? '0'}.mp4'));
+      // shared a moment ago: the same file again (older ones are cleaned up)
+      if (f.existsSync() &&
+          f.lengthSync() > 0 &&
+          DateTime.now().difference(f.lastModifiedSync()) < const Duration(minutes: 45)) {
+        return f;
+      }
+      for (var go = 0; go < 2 && !(cancel?.isCancelled ?? false); go++) {
+        try {
+          final part = '${f.path}.part';
+          await dio.download(url, part,
+              cancelToken: cancel, options: Options(receiveTimeout: const Duration(seconds: 60)));
+          if (File(part).lengthSync() < 10000) continue; // not a video
+          return await File(part).rename(f.path);
+        } catch (_) {}
+      }
+      return null;
+    }
+
+    Future<void> worker() async {
+      while (queue.isNotEmpty) {
+        final (i, j) = queue.removeAt(0);
+        try {
+          out[i][j] = await one(videos[i][j]);
+        } catch (_) {/* counted as missing */}
+        onVideo?.call();
+      }
+    }
+
+    await Future.wait([for (var k = 0; k < 3; k++) worker()]);
+    return [for (final v in out) v.whereType<File>().toList()];
+  }
+
+  static Future<List<File?>> _resolveFiles({
     required List<Photo> photos,
     required EditService editService,
     required Dio dio,
@@ -392,7 +530,7 @@ class WhatsAppShare {
     final n = concurrency > photos.length ? photos.length : concurrency;
     await Future.wait(List.generate(n < 1 ? 1 : n, (_) => worker()));
 
-    return out.whereType<File>().toList();
+    return out; // null = this photo could not be downloaded
   }
 
   /// Send the files to [targetPackage] via Android's SEND / SEND_MULTIPLE
@@ -407,6 +545,7 @@ class WhatsAppShare {
     await _channel.invokeMethod<bool>('shareToPackage', <String, dynamic>{
       'paths': files.map((f) => f.path).toList(),
       'package': targetPackage,
+      'mime': files.every(_isVideo) ? 'video/*' : (files.any(_isVideo) ? '*/*' : 'image/*'),
       if (message != null && message.isNotEmpty) 'message': message,
     });
   }

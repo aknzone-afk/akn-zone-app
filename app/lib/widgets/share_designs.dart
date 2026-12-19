@@ -7,6 +7,7 @@ import '../l10n.dart';
 import '../models/photo.dart';
 import '../providers/providers.dart';
 import '../screens/manual_price_screen.dart';
+import '../services/model_pics.dart';
 import '../services/whatsapp_share.dart';
 
 // Owner 7-Dec-2026 (customer delight): SHARE TO MY CUSTOMERS from any selection
@@ -57,12 +58,14 @@ Future<void> shareDesigns(
   final prefs = container.read(sharedPreferencesProvider);
 
   // Step 1 — choose how to price the photos before sharing.
-  final mode = await showModalBottomSheet<PriceMode>(
+  // Owner 19-Dec-2026: photos only, or photos & videos.
+  final choice = await showModalBottomSheet<ShareChoice>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => const PriceModeSheet(),
+    builder: (_) => PriceModeSheet(photos: photos),
   );
-  if (mode == null || !context.mounted) return;
+  if (choice == null || !context.mounted) return;
+  final mode = choice.mode;
 
   double markupPercent = 0;
   double gstPercent = 0;
@@ -117,6 +120,7 @@ Future<void> shareDesigns(
       gstPercent: gstPercent,
       manualPrices: manualPrices,
       asPdf: false,
+      videos: choice.videos,
     );
   } catch (e) {
     if (context.mounted) {
@@ -129,13 +133,37 @@ Future<void> shareDesigns(
   }
 }
 
+/// How to price, and the videos to send with each photo (empty = photos only).
+typedef ShareChoice = ({PriceMode mode, List<List<String>> videos});
+
 /// Bottom sheet offering the order + pricing paths after the user taps Share.
-class PriceModeSheet extends StatelessWidget {
-  const PriceModeSheet({super.key});
+class PriceModeSheet extends ConsumerStatefulWidget {
+  final List<Photo> photos;
+  const PriceModeSheet({super.key, required this.photos});
+
+  @override
+  ConsumerState<PriceModeSheet> createState() => _PriceModeSheetState();
+}
+
+class _PriceModeSheetState extends ConsumerState<PriceModeSheet> {
+  bool _withVideos = false; // the tick for the margin / manual ways
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) refreshDesignVideos(ref);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final videos = videosToShare(ref.watch(designVideosProvider).valueOrNull,
+        [for (final p in widget.photos) p.designNumber]);
+    final n = videos.fold<int>(0, (a, v) => a + v.length);
+    void pick(PriceMode mode, bool withVideos) =>
+        Navigator.pop<ShareChoice>(context, (mode: mode, videos: withVideos && n > 0 ? videos : const []));
     return SafeArea(
       child: SingleChildScrollView(
         child: Column(
@@ -148,8 +176,19 @@ class PriceModeSheet extends StatelessWidget {
             ListTile(
               key: const ValueKey('share-mode-order'),
               leading: const Icon(Icons.chat_rounded, color: Color(0xFF25D366)),
-              title: UText(t('Send on WhatsApp', 'WhatsApp पर भेजें')),
-              onTap: () => Navigator.pop(context, PriceMode.order),
+              title: UText(t('Send photos on WhatsApp', 'WhatsApp पर फ़ोटो भेजें')),
+              onTap: () => pick(PriceMode.order, false),
+            ),
+            // Owner 19-Dec-2026: "photos & videos" right under the photos.
+            ListTile(
+              key: const ValueKey('share-mode-order-videos'),
+              enabled: n > 0,
+              leading: Icon(Icons.video_library_rounded, color: n > 0 ? const Color(0xFF25D366) : null),
+              title: UText(t('Send photos & videos on WhatsApp', 'WhatsApp पर फ़ोटो और वीडियो भेजें')),
+              subtitle: UText(n == 0
+                  ? t('No video of these designs yet', 'इन डिज़ाइन का वीडियो अभी नहीं है')
+                  : t('$n video${n == 1 ? '' : 's'} · about ${n * 4} MB', '$n वीडियो · लगभग ${n * 4} MB')),
+              onTap: () => pick(PriceMode.order, true),
             ),
             const Divider(height: 1),
             Padding(
@@ -167,13 +206,23 @@ class PriceModeSheet extends StatelessWidget {
                 ),
               ),
             ),
+            if (n > 0)
+              CheckboxListTile(
+                key: const ValueKey('share-videos-too'),
+                value: _withVideos,
+                onChanged: (v) => setState(() => _withVideos = v ?? false),
+                controlAffinity: ListTileControlAffinity.leading,
+                dense: true,
+                title: UText(t('Send the videos too ($n)', 'वीडियो भी भेजें ($n)')),
+                subtitle: UText(t('No price is shown in the videos', 'वीडियो में रेट नहीं दिखता')),
+              ),
             ListTile(
               key: const ValueKey('share-mode-margin'),
               leading: const Icon(Icons.percent_rounded),
               title: UText(t('Add a margin %', 'अपना मार्जिन % जोड़ें')),
               subtitle: UText(t('Raise every price by the same percentage',
                   'हर रेट उतने ही % से बढ़ाएँ')),
-              onTap: () => Navigator.pop(context, PriceMode.margin),
+              onTap: () => pick(PriceMode.margin, _withVideos),
             ),
             ListTile(
               key: const ValueKey('share-mode-manual'),
@@ -181,7 +230,7 @@ class PriceModeSheet extends StatelessWidget {
               title: UText(t('Set each price manually', 'हर रेट खुद लिखें')),
               subtitle: UText(t('Type a custom price for every design',
                   'हर डिज़ाइन का अपना रेट टाइप करें')),
-              onTap: () => Navigator.pop(context, PriceMode.manual),
+              onTap: () => pick(PriceMode.manual, _withVideos),
             ),
             const SizedBox(height: 12),
           ],

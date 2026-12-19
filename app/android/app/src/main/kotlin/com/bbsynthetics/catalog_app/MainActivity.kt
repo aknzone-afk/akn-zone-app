@@ -40,6 +40,8 @@ class MainActivity : FlutterActivity() {
                             val targetPackage = call.argument<String>("package")
                                 ?: return@setMethodCallHandler result.error("ARG", "Missing package", null)
                             val message = call.argument<String>("message")
+                            // photos and videos together = */* (19-Dec-2026)
+                            val mime = call.argument<String>("mime") ?: "image/*"
 
                             if (paths.isEmpty()) {
                                 return@setMethodCallHandler result.error("ARG", "No files", null)
@@ -58,17 +60,20 @@ class MainActivity : FlutterActivity() {
 
                             val intent = if (uris.size == 1) {
                                 Intent(Intent.ACTION_SEND).apply {
-                                    type = "image/*"
+                                    type = mime
                                     putExtra(Intent.EXTRA_STREAM, uris[0])
                                 }
                             } else {
                                 Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                                    type = "image/*"
+                                    type = mime
                                     putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                                 }
                             }
                             if (!message.isNullOrEmpty()) {
                                 intent.putExtra(Intent.EXTRA_TEXT, message)
+                            }
+                            if (mime == "*/*") {
+                                intent.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
                             }
                             intent.setPackage(targetPackage)
                             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

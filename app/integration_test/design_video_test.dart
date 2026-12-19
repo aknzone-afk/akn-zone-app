@@ -1,13 +1,16 @@
 // Owner 19-Dec-2026: a design opens straight on its own photo; SEE PHOTO and
 // SEE VIDEO under it; the video opens alone on a black screen and can be turned. Run by hand:
 //   gh workflow run store-shots.yml -f target=integration_test/design_video_test.dart
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:catalog_app/app.dart' show appRouter;
 import 'package:catalog_app/main.dart' as app;
 import 'package:catalog_app/providers/providers.dart';
 import 'package:catalog_app/services/model_pics.dart';
+import 'package:catalog_app/services/whatsapp_share.dart';
 import 'package:catalog_app/widgets/design_video.dart';
+import 'package:catalog_app/widgets/share_designs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -182,5 +185,33 @@ void main() {
       expect(videoBtn, findsNothing);
       await binding.takeScreenshot('v9_only_photo');
     }
+
+    // owner 19-Dec: share photos & videos together — the real files, in order
+    final pick = [both.first, if (onlyPhoto.isNotEmpty) onlyPhoto.first];
+    appRouter.go('/');
+    await wait(t, 3);
+    final home = t.element(find.byType(Scaffold).first);
+    final sheet = showModalBottomSheet<ShareChoice>(
+        context: home, isScrollControlled: true, builder: (_) => PriceModeSheet(photos: pick));
+    await wait(t, 3);
+    await binding.takeScreenshot('v91_share_sheet');
+    await t.tap(k('share-mode-order-videos'));
+    await wait(t, 1);
+    final choice = (await sheet)!;
+    var n = 0;
+    final job = WhatsAppShare.prepareFiles(
+        photos: pick, editService: c.read(editServiceProvider), dio: c.read(dioProvider),
+        videos: choice.videos, onVideo: () => n++);
+    var finished = false;
+    unawaited(job.whenComplete(() => finished = true));
+    for (var i = 0; i < 240 && !finished; i++) {
+      await wait(t, 0.5);
+    }
+    final ready = await job;
+    debugPrint('SV share: ${[for (final f in ready.files) '${f.path.split('/').last} ${f.lengthSync()}']} missing ${ready.videosMissing}');
+    expect(ready.videosMissing, 0);
+    expect(n, choice.videos.expand((v) => v).length);
+    expect([for (final f in ready.files) f.path.split('.').last], ['jpg', 'mp4', if (pick.length > 1) 'jpg']);
+    expect(ready.files[1].lengthSync(), greaterThan(1000000));
   }, timeout: const Timeout(Duration(minutes: 8)));
 }

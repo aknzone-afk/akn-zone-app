@@ -51,6 +51,15 @@ Map<String, List<String>> mediaIndexFrom(String? body) {
   };
 }
 
+/// The videos to send along with each photo (same order as [designs]). Two
+/// photos of one design (1444 (A), 1444 (B)) send its video only once.
+List<List<String>> videosToShare(Map<String, List<String>>? all, List<String?> designs) {
+  final seen = <String>{};
+  return [
+    for (final d in designs) [for (final u in modelPicsOf(all, d)) if (seen.add(u)) u],
+  ];
+}
+
 /// Same key the shop uses: letters + digits of the design number ("N10022", "5938").
 String modelKey(String? design) => (design ?? '').toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
 
