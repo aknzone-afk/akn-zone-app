@@ -43,7 +43,6 @@ class _PickScreenState extends ConsumerState<PickScreen> {
   double? _aspect; // width / height of the photo
   bool _crossMode = false; // ✕: tap a colour = do NOT send it
   List<List<int>>? _points;
-  bool _videoOn = false; // SEE VIDEO pressed: it plays under the photo
 
   @override
   void initState() {
@@ -828,17 +827,9 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                 // bar 64, UNDO row 72, modelling-pic row 62 (when shown).
                 // 7-Dec-2026: the PREVIOUS / NEXT bar is gone (swipe instead),
                 // so the photo may use its 72 — 16 kept as a small swipe strip.
-                // 19-Dec-2026: while the video plays it takes its place under the
-                // photo; the photo gets smaller, UNDO / CLEAR step aside.
                 final pics = modelPicsOf(ref.watch(modelPicsProvider).valueOrNull, photo.designNumber);
                 final vids = modelPicsOf(ref.watch(designVideosProvider).valueOrNull, photo.designNumber);
-                final showVideo = _videoOn && vids.isNotEmpty;
-                // Photo and video share the height half / half, so it also fits a small phone.
-                final free = outer.maxHeight - 64 - (showVideo ? 0 : 72) - (pics.isNotEmpty || vids.isNotEmpty ? 62 : 0) - 16;
-                final videoH = showVideo
-                    ? math.min(outer.maxWidth * 0.62, (free - kPlayerBarHeight) / 2) + kPlayerBarHeight
-                    : 0.0;
-                final room = free - videoH;
+                final room = outer.maxHeight - 64 - 72 - (pics.isNotEmpty || vids.isNotEmpty ? 62 : 0) - 16;
                 if (ih > room) {
                   ih = math.max(80.0, room);
                   iw = ih * a;
@@ -976,7 +967,7 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                         })),
                     ),
                   ),
-                  if (!showVideo) Padding(
+                  Padding(
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
                     child: Row(children: [
             Expanded(
@@ -1020,20 +1011,12 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                           Expanded(
                             child: _MediaButton(
                               key: const ValueKey('see-video'),
-                              lead: Icon(showVideo ? Icons.close_rounded : Icons.play_circle_fill_rounded,
-                                  color: Colors.white, size: 34),
-                              label: showVideo ? t('CLOSE VIDEO', 'वीडियो बंद करें') : t('SEE VIDEO', 'वीडियो देखें'),
-                              onTap: () => setState(() => _videoOn = !_videoOn),
+                              lead: const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 34),
+                              label: t('SEE VIDEO', 'वीडियो देखें'),
+                              onTap: () => showDesignVideo(context, vids), // only the video, full screen
                             ),
                           ),
                       ]),
-                    ),
-                  if (showVideo)
-                    SizedBox(
-                      key: const ValueKey('design-video'),
-                      width: double.infinity,
-                      height: videoH,
-                      child: DesignVideo(urls: vids),
                     ),
                   // Owner 9-Nov: a swipe left / right in the empty black space
                   // opens the next / previous design. Owner 7-Dec-2026: no
