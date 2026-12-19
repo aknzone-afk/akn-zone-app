@@ -833,8 +833,12 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                 final pics = modelPicsOf(ref.watch(modelPicsProvider).valueOrNull, photo.designNumber);
                 final vids = modelPicsOf(ref.watch(designVideosProvider).valueOrNull, photo.designNumber);
                 final showVideo = _videoOn && vids.isNotEmpty;
-                final videoH = showVideo ? math.min(outer.maxWidth * 0.62, outer.maxHeight * 0.42) : 0.0;
-                final room = outer.maxHeight - 64 - (showVideo ? 0 : 72) - (pics.isNotEmpty || vids.isNotEmpty ? 62 : 0) - videoH - 16;
+                // Photo and video share the height half / half, so it also fits a small phone.
+                final free = outer.maxHeight - 64 - (showVideo ? 0 : 72) - (pics.isNotEmpty || vids.isNotEmpty ? 62 : 0) - 16;
+                final videoH = showVideo
+                    ? math.min(outer.maxWidth * 0.62, (free - kPlayerBarHeight) / 2) + kPlayerBarHeight
+                    : 0.0;
+                final room = free - videoH;
                 if (ih > room) {
                   ih = math.max(80.0, room);
                   iw = ih * a;

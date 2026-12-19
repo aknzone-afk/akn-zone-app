@@ -10,11 +10,11 @@ class WhatsNewScreen extends StatelessWidget {
 
   /// Owner 7-Dec-2026 (customer delight): what is new for customers in this version, on top.
   /// Through t() (English / Hindi), so it is a getter, not part of the const list below.
-  static const _newVersion = '3.1.60';
+  static const _newVersion = '3.1.61';
   static List<(String, String, String)> get _newInVersion => [
         ('🎬', t('See the saree in a video', 'साड़ी का वीडियो देखें'),
-            t('A design now opens straight on its own photo. Under it: SEE PHOTO and, when we have made one, SEE VIDEO — it plays right below the photo.',
-                'डिज़ाइन अब सीधे अपनी फ़ोटो पर खुलता है। नीचे फ़ोटो देखें और, अगर वीडियो बना है, तो वीडियो देखें — वीडियो फ़ोटो के ठीक नीचे चलता है।')),
+            t('A design now opens straight on its own photo. Under it: SEE PHOTO and, when we have made one, SEE VIDEO — it plays right below the photo. Pause it, go 5 seconds back or forward, or drag the line.',
+                'डिज़ाइन अब सीधे अपनी फ़ोटो पर खुलता है। नीचे फ़ोटो देखें और, अगर वीडियो बना है, तो वीडियो देखें — वीडियो फ़ोटो के ठीक नीचे चलता है। रोकें, 5 सेकंड आगे-पीछे करें या लाइन खींचें।')),
         ('🪪', t('Easier sign-up', 'आसान साइन-अप'),
             t('Aadhaar is optional. No GST? Only a photo or video of your business is needed.',
                 'आधार ज़रूरी नहीं। GST नहीं है? सिर्फ़ आपके बिज़नेस की फ़ोटो या वीडियो चाहिए।')),

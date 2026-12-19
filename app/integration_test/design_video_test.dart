@@ -78,8 +78,44 @@ void main() {
     expect(t.getTopLeft(find.byKey(const ValueKey('design-video'))).dy,
         greaterThanOrEqualTo(t.getBottomLeft(videoBtn).dy));
 
-    await t.tap(find.byKey(const ValueKey('video-full')));
+    // the player bar: pause, 5 s forward, 5 s back, the line, play
+    Finder k(String key) => find.byKey(ValueKey(key));
+    int ms() => playing().value.position.inMilliseconds;
+    await t.tap(k('video-play'));
+    await wait(t, 1.5);
+    expect(playing().value.isPlaying, isFalse);
+    final p0 = ms();
+    await wait(t, 2);
+    expect(ms(), p0, reason: 'paused = the picture stands still');
+    await binding.takeScreenshot('v2b_paused');
+    await t.tap(k('video-back'));
+    await wait(t, 2);
+    final p1 = ms();
+    expect(p1, closeTo((p0 - 5000).clamp(0, 1 << 30), 700));
+    await t.tap(k('video-forward'));
+    await wait(t, 2);
+    expect(ms(), closeTo(p1 + 5000, 700));
+    await t.tapAt(t.getCenter(k('video-line')));
+    await wait(t, 2);
+    final end = playing().value.duration.inMilliseconds;
+    debugPrint('SV paused at $p0, back $p1, middle of the line ${ms()} of $end');
+    expect(ms(), closeTo(end / 2, end * 0.08));
+    await t.drag(k('video-line'), const Offset(-400, 0)); // pull it to the start
+    await wait(t, 2);
+    expect(ms(), lessThan(end * 0.1));
+    expect(playing().value.isPlaying, isFalse, reason: 'moving the line does not start a paused video');
+    await t.tap(k('video-play'));
+    await wait(t, 2);
+    expect(playing().value.isPlaying, isTrue);
+
+    await t.tap(k('video-full'));
     await wait(t, 3);
+    expect(playing().value.isPlaying, isTrue);
+    await t.tap(k('video-play').last); // the bar works in full screen too
+    await wait(t, 1.5);
+    expect(playing().value.isPlaying, isFalse);
+    await t.tap(k('video-play').last);
+    await wait(t, 1.5);
     expect(playing().value.isPlaying, isTrue);
     await binding.takeScreenshot('v3_full_screen');
     await t.tap(find.byKey(const ValueKey('video-full-close')));

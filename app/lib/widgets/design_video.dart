@@ -8,8 +8,10 @@ import '../l10n.dart';
 /// Owner 19-Dec-2026: SEE VIDEO — the design's video plays right under its
 /// photo (the photo stays on top, so colours can still be chosen).
 ///
-/// Plays with sound, again and again. Tap = pause / play, corner button = full
-/// screen. Nothing is downloaded before the customer asks for the video.
+/// Plays with sound, again and again. Owner 19-Dec (2): like a player — the
+/// bar below the picture has 5 s back, pause / play, 5 s forward, a line to
+/// drag, the time and full screen. A tap on the picture pauses / plays too.
+/// Nothing is downloaded before the customer asks for the video.
 class DesignVideo extends StatefulWidget {
   final List<String> urls;
   const DesignVideo({super.key, required this.urls});
@@ -101,14 +103,14 @@ class _DesignVideoState extends State<DesignVideo> {
         return SafeArea(
           child: Stack(children: [
             Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _toggle,
-                child: Center(
-                  child: RotatedBox(
-                    quarterTurns: turn ? 1 : 0,
-                    child: AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
-                  ),
+              child: RotatedBox(
+                quarterTurns: turn ? 1 : 0,
+                child: Material(
+                  color: Colors.black,
+                  child: Column(children: [
+                    Expanded(child: _picture(c)),
+                    _PlayerBar(c),
+                  ]),
                 ),
               ),
             ),
@@ -128,13 +130,6 @@ class _DesignVideoState extends State<DesignVideo> {
     );
     _full = false;
   }
-
-  Widget _corner(IconData icon, VoidCallback onTap, Key key) => IconButton.filled(
-        key: key,
-        style: IconButton.styleFrom(backgroundColor: Colors.black54),
-        icon: Icon(icon, color: Colors.white, size: 24),
-        onPressed: onTap,
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -161,45 +156,171 @@ class _DesignVideoState extends State<DesignVideo> {
         if (!v.isInitialized) {
           return const Center(key: ValueKey('video-loading'), child: CircularProgressIndicator(color: Colors.white));
         }
-        return Stack(alignment: Alignment.center, children: [
-          GestureDetector(
-            key: const ValueKey('video-picture'),
-            onTap: _toggle,
-            child: AspectRatio(
-              aspectRatio: v.aspectRatio,
-              child: Stack(alignment: Alignment.center, children: [
-                VideoPlayer(c),
-                if (v.isPlaying && v.isBuffering) const CircularProgressIndicator(color: Colors.white),
-                if (!v.isPlaying)
-                  const IgnorePointer(
-                    child: CircleAvatar(
-                      radius: 28,
-                      backgroundColor: Colors.black54,
-                      child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 40),
-                    ),
-                  ),
+        return Column(children: [
+          Expanded(
+            child: Stack(children: [
+              Positioned.fill(child: _picture(c)),
+              if (widget.urls.length > 1)
                 Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: VideoProgressIndicator(c,
-                      allowScrubbing: true, colors: const VideoProgressColors(playedColor: Color(0xFFE0B354))),
+                  top: 2,
+                  right: 6,
+                  child: IconButton.filled(
+                    key: const ValueKey('video-next'),
+                    style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                    icon: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 24),
+                    onPressed: () {
+                      _i++;
+                      _open();
+                    },
+                  ),
                 ),
-              ]),
-            ),
+            ]),
           ),
-          Positioned(top: 2, right: 6, child: _corner(Icons.fullscreen_rounded, _fullScreen, const ValueKey('video-full'))),
-          if (widget.urls.length > 1)
-            Positioned(
-              top: 2,
-              left: 6,
-              child: _corner(Icons.skip_next_rounded, () {
-                _i++;
-                _open();
-              }, const ValueKey('video-next')),
-            ),
+          _PlayerBar(c, onFull: _fullScreen),
         ]);
       },
     );
   }
+
+  /// The moving picture; a tap pauses / plays.
+  Widget _picture(VideoPlayerController c) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _toggle,
+        child: Center(
+          child: AspectRatio(
+            aspectRatio: c.value.aspectRatio,
+            child: ValueListenableBuilder<VideoPlayerValue>(
+              valueListenable: c,
+              child: VideoPlayer(c),
+              builder: (_, v, video) => Stack(alignment: Alignment.center, children: [
+                video!,
+                if (v.isPlaying && v.isBuffering) const CircularProgressIndicator(color: Colors.white),
+                if (!v.isPlaying)
+                  const CircleAvatar(
+                    radius: 28,
+                    backgroundColor: Colors.black54,
+                    child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 40),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Height of the player bar (the select screen keeps this much room for it).
+const double kPlayerBarHeight = 76;
+
+/// 5 s back · pause / play · 5 s forward · line to drag · time · full screen.
+class _PlayerBar extends StatefulWidget {
+  final VideoPlayerController c;
+  final VoidCallback? onFull; // null in full screen (it has its own ✕)
+  const _PlayerBar(this.c, {this.onFull});
+
+  @override
+  State<_PlayerBar> createState() => _PlayerBarState();
+}
+
+class _PlayerBarState extends State<_PlayerBar> {
+  double? _drag; // where the finger is, in ms; null = not dragging
+  bool _seeking = false;
+
+  Future<void> _to(double ms) async {
+    final end = widget.c.value.duration.inMilliseconds.toDouble();
+    await widget.c.seekTo(Duration(milliseconds: ms.clamp(0.0, end).round()));
+  }
+
+  void _step(int seconds) => _to(widget.c.value.position.inMilliseconds + seconds * 1000.0);
+
+  static String _clock(num ms) {
+    final s = ms ~/ 1000;
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  Widget _btn(String key, IconData icon, String tip, VoidCallback onTap, {double size = 28}) => IconButton(
+        key: ValueKey(key),
+        tooltip: tip,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 52, height: 48),
+        icon: Icon(icon, color: Colors.white, size: size),
+        onPressed: onTap,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = widget.onFull == null; // full screen: everything in one row
+    return Container(
+      height: wide ? 52 : kPlayerBarHeight,
+      color: const Color(0xFF1B1A18),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: ValueListenableBuilder<VideoPlayerValue>(
+        valueListenable: widget.c,
+        builder: (context, v, _) {
+          final end = v.duration.inMilliseconds.toDouble();
+          final at = (_drag ?? v.position.inMilliseconds.toDouble()).clamp(0.0, end);
+          final line = _line(at, end);
+          final clock = Text('${_clock(at)} / ${_clock(end)}',
+              textScaler: TextScaler.noScaling,
+              style: const TextStyle(color: Colors.white, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()]));
+          final buttons = [
+            _btn('video-back', Icons.replay_5_rounded, t('5 seconds back', '5 सेकंड पीछे'), () => _step(-5)),
+            _btn('video-play', v.isPlaying ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
+                v.isPlaying ? t('Pause', 'रोकें') : t('Play', 'चलाएँ'),
+                () => v.isPlaying ? widget.c.pause() : widget.c.play(), size: 42),
+            _btn('video-forward', Icons.forward_5_rounded, t('5 seconds forward', '5 सेकंड आगे'), () => _step(5)),
+          ];
+          if (wide) {
+            return Row(children: [...buttons, Expanded(child: line), clock, const SizedBox(width: 12)]);
+          }
+          return Column(children: [
+            SizedBox(height: 28, child: line),
+            Expanded(
+              child: Row(children: [
+                Expanded(child: Padding(padding: const EdgeInsets.only(left: 12), child: clock)),
+                ...buttons,
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: _btn('video-full', Icons.fullscreen_rounded, t('Full screen', 'पूरी स्क्रीन'), widget.onFull!),
+                  ),
+                ),
+              ]),
+            ),
+          ]);
+        },
+      ),
+    );
+  }
+
+  Widget _line(double at, double end) => SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          trackHeight: 4,
+          activeTrackColor: const Color(0xFFE0B354),
+          inactiveTrackColor: Colors.white30,
+          thumbColor: const Color(0xFFE0B354),
+          overlayColor: const Color(0x33E0B354),
+          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+          overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+        ),
+        child: Slider(
+          key: const ValueKey('video-line'),
+          max: end <= 0 ? 1 : end,
+          value: end <= 0 ? 0 : at,
+          onChangeStart: (x) => setState(() => _drag = x),
+          onChanged: (x) async {
+            setState(() => _drag = x);
+            if (_seeking) return; // the picture follows the finger, one jump at a time
+            _seeking = true;
+            try {
+              await _to(x);
+            } finally {
+              _seeking = false;
+            }
+          },
+          onChangeEnd: (x) async {
+            await _to(x);
+            if (mounted) setState(() => _drag = null);
+          },
+        ),
+      );
 }
