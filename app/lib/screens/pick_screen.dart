@@ -53,6 +53,7 @@ class _PickScreenState extends ConsumerState<PickScreen> {
       // (usually asked for already when the photo was looked up)
       // ignore: unawaited_futures
       ref.read(piecesProvider.notifier).ensureOld(widget.photoId);
+      refreshDesignVideos(ref); // a video posted a minute ago shows too
       await _guideOnce();
     });
   }

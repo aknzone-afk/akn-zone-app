@@ -15,16 +15,29 @@ final modelPicsProvider = FutureProvider<Map<String, List<String>>>((ref) => _me
 /// Design), same shape: app/video.json → {design no.: ["video/7238.mp4?v=…"]}.
 final designVideosProvider = FutureProvider<Map<String, List<String>>>((ref) => _mediaIndex(ref, 'video.json'));
 
+/// Owner 19-Dec-2026: a video posted just now must show without closing the
+/// app. Every design that is opened asks for the list again when it is more
+/// than 2 minutes old; the buttons stay as they are until the new one is in.
+DateTime _videosAt = DateTime.now();
+void refreshDesignVideos(WidgetRef ref) {
+  if (DateTime.now().difference(_videosAt) < const Duration(minutes: 2)) return;
+  _videosAt = DateTime.now();
+  ref.invalidate(designVideosProvider);
+}
+
+/// The last list that arrived: kept when a later download fails.
+final Map<String, Map<String, List<String>>> _lastIndex = {};
+
 Future<Map<String, List<String>>> _mediaIndex(Ref ref, String file) async {
   try {
-    final r = await withRegionFallback(Dio()).get<String>('$kDataBase/app/$file?t=${DateTime.now().millisecondsSinceEpoch ~/ 1800000}',
+    final r = await withRegionFallback(Dio()).get<String>('$kDataBase/app/$file?t=${DateTime.now().millisecondsSinceEpoch ~/ 60000}',
         options: Options(responseType: ResponseType.plain, receiveTimeout: const Duration(seconds: 15)));
-    return mediaIndexFrom(r.data);
+    return _lastIndex[file] = mediaIndexFrom(r.data);
   } catch (_) {
     // 20-Nov: one failed download meant no modelling photos until the app was restarted
     final t = Timer(const Duration(seconds: 60), ref.invalidateSelf);
     ref.onDispose(t.cancel);
-    return const {};
+    return _lastIndex[file] ?? const {};
   }
 }
 
