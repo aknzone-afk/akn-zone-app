@@ -51,13 +51,24 @@ Map<String, List<String>> mediaIndexFrom(String? body) {
   };
 }
 
-/// The videos to send along with each photo (same order as [designs]). Two
-/// photos of one design (1444 (A), 1444 (B)) send its video only once.
+/// The videos to send along with each photo (same order as [designs]): each
+/// photo its own video, a link only once.
 List<List<String>> videosToShare(Map<String, List<String>>? all, List<String?> designs) {
   final seen = <String>{};
   return [
-    for (final d in designs) [for (final u in modelPicsOf(all, d)) if (seen.add(u)) u],
+    for (final d in designs) [for (final u in videosOf(all, d)) if (seen.add(u)) u],
   ];
+}
+
+/// Owner 22-Dec-2026: "one video only, the one that matches the photo, same to
+/// same". The shop names every video after its own photo (7166 (A).mp4 for
+/// 7166 (A).jpg), so a design shows ITS video only - never the video of
+/// another photo of the same number (no fall back to "7166" as for modelling
+/// photos).
+List<String> videosOf(Map<String, List<String>>? all, String? design) {
+  if (all == null || design == null) return const [];
+  final k = modelKey(design);
+  return k.isEmpty ? const [] : (all[k] ?? const []);
 }
 
 /// Same key the shop uses: letters + digits of the design number ("N10022", "5938").
