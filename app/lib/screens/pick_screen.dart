@@ -830,7 +830,8 @@ class _PickScreenState extends ConsumerState<PickScreen> {
                 // 7-Dec-2026: the PREVIOUS / NEXT bar is gone (swipe instead),
                 // so the photo may use its 72 — 16 kept as a small swipe strip.
                 final pics = modelPicsOf(ref.watch(modelPicsProvider).valueOrNull, photo.designNumber);
-                final vids = videosOf(ref.watch(designVideosProvider).valueOrNull, photo.designNumber);
+                final vids = videosOf(ref.watch(designVideosProvider).valueOrNull,
+                    videoNameOf(photo.filename, photo.designNumber));
                 // Owner 19-Dec-2026: the video plays right under the photo, the
                 // buttons come below it. While it is open UNDO / CLEAR and the
                 // swipe strip step aside, so photo and video both stay big.

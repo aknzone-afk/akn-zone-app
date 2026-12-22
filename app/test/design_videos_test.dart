@@ -20,6 +20,13 @@ void main() {
     expect(videosOf(v, 'T56 (2)'), isEmpty);
   });
 
+  test('a feed card not synced yet (design "7166", file "7166 (A).jpg") finds ITS video', () {
+    expect(videoNameOf('7166 (A).jpg', '7166'), '7166 (A)');
+    expect(videosOf(v, videoNameOf('7166 (A).jpg', '7166')), ['$kDataBase/app/video/7166-A.mp4?v=3']);
+    expect(videoNameOf('6565.jpeg', '6565'), '6565');
+    expect(videoNameOf('', '6565'), '6565');
+  });
+
   test('a design without a video, or no number, gets none', () {
     expect(videosOf(v, '656'), isEmpty);
     expect(videosOf(v, '65651'), isEmpty);

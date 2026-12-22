@@ -60,6 +60,15 @@ List<List<String>> videosToShare(Map<String, List<String>>? all, List<String?> d
   ];
 }
 
+/// The name a photo's video is kept under: the photo's file name without the
+/// extension ("7166 (A).jpg" -> "7166 (A)"). A DAILY UPDATE card not synced yet
+/// carries only the bare number as its design, its file name is still right.
+String videoNameOf(String filename, String? design) {
+  final dot = filename.lastIndexOf('.');
+  final stem = (dot > 0 ? filename.substring(0, dot) : filename).trim();
+  return stem.isEmpty ? (design ?? '') : stem;
+}
+
 /// Owner 22-Dec-2026: "one video only, the one that matches the photo, same to
 /// same". The shop names every video after its own photo (7166 (A).mp4 for
 /// 7166 (A).jpg), so a design shows ITS video only - never the video of
