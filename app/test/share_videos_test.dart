@@ -7,7 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 const _index = {
   '1444': ['v/1444.mp4'],
-  'N254': ['v/N254.mp4', 'v/N254-A.mp4'],
+  '1444A': ['v/1444-A.mp4'],
+  'N254': ['v/N254.mp4'],
 };
 
 Photo _photo(String design) => Photo.fromSqliteRow({
@@ -15,9 +16,9 @@ Photo _photo(String design) => Photo.fromSqliteRow({
     });
 
 void main() {
-  test('each design brings its video once', () {
-    expect(videosToShare(_index, ['1444 (A)', '1444 (B)', '99', 'N254 (1)', null]), [
-      ['v/1444.mp4'], [], [], ['v/N254.mp4', 'v/N254-A.mp4'], [],
+  test('each photo brings its own video, once', () {
+    expect(videosToShare(_index, ['1444 (A)', '1444 (B)', '99', 'N254 (1)', 'N254', 'N254', null]), [
+      ['v/1444-A.mp4'], [], [], [], ['v/N254.mp4'], [], [],
     ]);
     expect(videosToShare(null, ['1444']), [[]]);
   });
@@ -59,7 +60,7 @@ void main() {
     await t.tap(k('share-mode-order-videos'));
     await t.pumpAndSettle();
     expect(got()!.mode, PriceMode.order);
-    expect(got()!.videos, [['v/1444.mp4'], [], []]);
+    expect(got()!.videos, [['v/1444-A.mp4'], [], []]);
   });
 
   testWidgets('margin with the tick sends the videos, without it not', (t) async {

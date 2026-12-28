@@ -160,7 +160,7 @@ class _PriceModeSheetState extends ConsumerState<PriceModeSheet> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final videos = videosToShare(ref.watch(designVideosProvider).valueOrNull,
-        [for (final p in widget.photos) p.designNumber]);
+        [for (final p in widget.photos) videoNameOf(p.filename, p.designNumber)]);
     final n = videos.fold<int>(0, (a, v) => a + v.length);
     void pick(PriceMode mode, bool withVideos) =>
         Navigator.pop<ShareChoice>(context, (mode: mode, videos: withVideos && n > 0 ? videos : const []));
