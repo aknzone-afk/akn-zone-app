@@ -9,6 +9,7 @@ import '../models/photo.dart';
 import 'drive_scraper.dart';
 import 'local_cache.dart';
 import 'ocr_service.dart';
+import 'region_fallback.dart';
 import 'seed_loader.dart';
 
 class CatalogResult {
@@ -157,28 +158,44 @@ class CatalogService {
   /// Once per bundled manifest: correct cached prices with the manifest's
   /// verified ones, before anything is shown. Fixes prices misread earlier
   /// (e.g. from a stale Drive preview) on the very first screen after an update.
-  /// 25-Oct: the shop's published price list (prices.json, every photo id →
-  /// price) applied to photos still without a price — at most once an hour.
+  /// 25-Oct: the shop's rate list (every photo id → price) applied to photos
+  /// still without a price — at most once an hour.
   /// Returns how many photos got a price. Never throws.
   Future<int> applyPublishedPrices(Dio dio, {bool force = false}) async {
     try {
       final last = _prefs.getInt('published_prices_at_v1') ?? 0;
       if (!force && DateTime.now().millisecondsSinceEpoch - last < 3600e3) return 0;
-      final res = await dio.get<String>(
-          '$kDataBase/app/prices.json?t=${DateTime.now().millisecondsSinceEpoch ~/ 300000}',
-          options: Options(responseType: ResponseType.plain, receiveTimeout: const Duration(seconds: 15)));
-      final j = jsonDecode(res.data ?? '{}') as Map<String, dynamic>;
-      final p = (j['p'] as Map?) ?? const {};
-      final prices = <String, int>{
-        for (final e in p.entries)
-          if (e.value is num && (e.value as num) > 0) '${e.key}': (e.value as num).toInt(),
-      };
-      final n = await _cache.applyPublishedPrices(prices);
+      final n = await _cache.applyPublishedPrices(await fetchRates(dio));
       await _prefs.setInt('published_prices_at_v1', DateTime.now().millisecondsSinceEpoch);
       return n;
     } catch (_) {
       return 0;
     }
+  }
+
+  /// 28-Dec: the list comes from our own cloud, which gives it only to a
+  /// verified phone of an approved customer ([RegionFallback] adds the key, so
+  /// [dio] must carry [withRegionFallback]). The older address is only the
+  /// reserve: asked when the cloud gives no list within 6 seconds.
+  static Future<Map<String, int>> fetchRates(Dio dio) async {
+    Future<Map<String, int>> read(String url) async {
+      final res = await dio.get<String>(url,
+          options: Options(responseType: ResponseType.plain, receiveTimeout: const Duration(seconds: 15)));
+      final j = jsonDecode(res.data ?? '{}') as Map<String, dynamic>;
+      final p = (j['p'] as Map?) ?? const {};
+      return {
+        for (final e in p.entries)
+          if (e.value is num && (e.value as num) > 0) '${e.key}': (e.value as num).toInt(),
+      };
+    }
+
+    try {
+      final rates = await read('https://$kCloudPrimary/rateList').timeout(const Duration(seconds: 6));
+      if (rates.isNotEmpty) return rates;
+    } catch (_) {
+      // no key on this phone yet, or the cloud is busy
+    }
+    return read('$kDataBase/app/prices.json?t=${DateTime.now().millisecondsSinceEpoch ~/ 300000}');
   }
 
   Future<void> _applyBundledPricesOnce() async {
